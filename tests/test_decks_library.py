@@ -147,6 +147,21 @@ class DecksLibraryTest(unittest.TestCase):
         self.assertEqual(ids({'gas': 'planned'}), {b})
         self.assertEqual(ids({'q': 'площадка', 'area_min': 10}), {a})
 
+    def test_engineering_statuses_and_labels(self):
+        labels = library.ENGINEERING_STATUS_LABELS
+        self.assertEqual(set(labels),
+                         {'unknown', 'available', 'possible', 'planned', 'none'})
+        self.assertEqual(labels['unknown'], 'Требуется уточнение')
+        self.assertEqual(labels['planned'], 'Получены ТУ')
+        self.assertEqual(labels['possible'], 'Возможно подключение')
+        site_id, _ = self._make(water_status='possible',
+                                water_note='до 50 м3/сутки')
+        site = library.get_site(self.conn, site_id)
+        self.assertEqual(site['water_status'], 'possible')
+        self.assertEqual(site['water_note'], 'до 50 м3/сутки')
+        found = library.list_sites(self.conn, {'water': 'possible'})
+        self.assertEqual([r['site_id'] for r in found], [site_id])
+
     def test_deactivate_hides_site_but_keeps_versions(self):
         site_id, _ = self._make()
         library.set_active(self.conn, site_id, False)
