@@ -161,12 +161,12 @@ class TransitionTests(WorkflowTestBase):
             ('act_signing', 'result'),
             ('completed', 'act'),
         ]
-        # номер договора появляется после Directum
+        # номер по Directum указывается при отправке на согласование
         self._add_file('project')
         for target, file_cat in route:
             if file_cat:
                 self._add_file(file_cat)
-            if target == 'customer_signing':
+            if target == 'directum_review':
                 self.conn.execute(
                     "UPDATE contracts SET reg_number='81/26-ДГ' WHERE id=?",
                     (self.contract_id,)
@@ -180,6 +180,11 @@ class TransitionTests(WorkflowTestBase):
         self.assertEqual(self._get()['state'], 'completed')
 
     def test_backward_transition_allowed(self):
+        self.conn.execute(
+            "UPDATE contracts SET reg_number='81/26-ДГ' WHERE id=?",
+            (self.contract_id,)
+        )
+        self.conn.commit()
         for target in ('customer_review', 'directum_review'):
             self._add_file('project')
             ok, err = apply_transition(
@@ -333,7 +338,7 @@ class ActsSentTests(WorkflowTestBase):
         for target, file_cat in route:
             if file_cat:
                 self._add_file(file_cat)
-            if target == 'customer_signing':
+            if target == 'directum_review':
                 self.conn.execute(
                     "UPDATE contracts SET reg_number='81/26-ДГ' WHERE id=?",
                     (self.contract_id,)
