@@ -393,6 +393,15 @@ def transition(contract_id):
         flash('Укажите причину возврата на предыдущую стадию', 'danger')
         return redirect(url_for('contracts.detail', contract_id=contract_id))
     try:
+        if (target == 'directum_review' and not backward
+                and not contract['is_free']):
+            reg_number = (request.form.get('reg_number') or '').strip()
+            if reg_number:
+                conn.execute(
+                    "UPDATE contracts SET reg_number=? WHERE id=?",
+                    (reg_number, contract_id)
+                )
+                contract = repository.get_contract(conn, contract_id)
         ok, err = workflow.apply_transition(
             conn, contract, target, session['user_id'], event_date, comment
         )
@@ -623,7 +632,7 @@ def generate_docx(contract_id):
     return send_file(path, as_attachment=True, download_name=name)
 
 
-# ─── API: СПРАВОЧНИК И ТАРИФЫ ──────────────────────────────────────────────────────────────
+# ─── API: СПРАВОЧНИК И ТАРИФЫ ──────────────────────────────────────────────────────
 
 @contracts_bp.route('/api/directory/search')
 @login_required
