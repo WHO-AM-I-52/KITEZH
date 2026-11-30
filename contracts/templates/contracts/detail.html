@@ -308,6 +308,13 @@
                 action="{{ url_for('contracts.transition', contract_id=c.id) }}">
             <input type="hidden" name="target" value="{{ target }}">
             <input type="hidden" name="event_date" value="{{ today }}">
+            {% if target == 'directum_review' %}
+            <div class="mb-2">
+              <label class="form-label small mb-1" for="reg-number-field">Номер по Directum</label>
+              <input type="text" class="form-control form-control-sm" id="reg-number-field"
+                     name="reg_number" value="{{ c.reg_number or '' }}" required>
+            </div>
+            {% endif %}
             <div class="input-group input-group-sm">
               <button class="btn btn-primary flex-fill">{{ label }} →</button>
             </div>
