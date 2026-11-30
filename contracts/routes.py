@@ -632,7 +632,7 @@ def generate_docx(contract_id):
     return send_file(path, as_attachment=True, download_name=name)
 
 
-# ─── API: СПРАВОЧНИК И ТАРИФЫ ──────────────────────────────────────────────────────
+# ─── API: СПРАВОЧНИК И ТАРИФЫ ─────────────────────────────────────────────────────────────────
 
 @contracts_bp.route('/api/directory/search')
 @login_required
