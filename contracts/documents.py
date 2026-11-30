@@ -5,7 +5,7 @@
 # ║  Шаблон: contracts/doc_templates/council_contract.docx — проект по     ║
 # ║  образцу DD-obrazets.doc с метками {{...}}; юридическая вычитка        ║
 # ║  обязательна до использования в работе.                                ║
-# ╚══════════════════════════════════════════════════════════════════════╝
+# ╚═══════════════════════════════════════════════════════════════════════╝
 
 import copy
 import hashlib
@@ -15,6 +15,7 @@ import uuid
 from datetime import datetime
 
 import docx
+from docx.enum.text import WD_ALIGN_PARAGRAPH
 from docx.text.paragraph import Paragraph
 
 from paths import UPLOADS_DIR
@@ -424,6 +425,8 @@ def generate_contract_docx(conn, contract, services) -> str:
         )
         if replaced != text:
             _replace_paragraph_text(p, replaced)
+            if '{{customer_details}}' in text:
+                p.alignment = WD_ALIGN_PARAGRAPH.LEFT
 
     if marker_paragraph is not None:
         # Каждая услуга — копия абзаца-метки: сохраняются шрифт
