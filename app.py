@@ -44,6 +44,7 @@ from flask import Flask, jsonify, render_template, request as flask_request, ses
 
 from db import BASE_DIR, run_migrations
 from migrations import init_db, migrate_db, migrate_districts
+from decks.schema import migrate_decks
 from core.context_processors import inject_globals
 from core.kitezh_logger import err_logger
 
@@ -300,6 +301,7 @@ def _startup():
     migrate_db()
     migrate_districts()
     run_migrations()
+    migrate_decks()
     backup_scheduler.start()
     investmap_rf_sync_background.start()
 
