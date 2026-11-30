@@ -1,0 +1,28 @@
+{% extends "base.html" %}
+
+{% block content %}
+<div class="d-flex align-items-center mb-3">
+  <h4 class="mb-0"><i class="bi bi-building me-2"></i>База площадок</h4>
+</div>
+
+<div class="card">
+  <div class="card-body">
+    {% if sites %}
+    <div class="table-responsive">
+      <table class="table table-hover align-middle mb-0">
+        <thead>
+          <tr><th>Название</th></tr>
+        </thead>
+        <tbody>
+          {% for site in sites %}
+          <tr><td>{{ site.title }}</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% else %}
+    <div class="text-muted">Библиотека площадок пока пуста.</div>
+    {% endif %}
+  </div>
+</div>
+{% endblock %}
