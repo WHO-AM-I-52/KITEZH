@@ -28,6 +28,7 @@ _IMPORT_NAME = {
     'python-dotenv':  'dotenv',
     'Pillow':         'PIL',
     'python-docx':    'docx',
+    'python-pptx':    'pptx',
     'pdfminer.six':   'pdfminer',
     'scikit-learn':   'sklearn',
     'beautifulsoup4': 'bs4',
