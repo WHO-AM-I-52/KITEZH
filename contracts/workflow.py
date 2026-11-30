@@ -198,6 +198,8 @@ def stage_requirements(conn, contract, target: str) -> list:
     elif target == 'directum_review':
         if not _current_file(conn, contract['id'], 'project'):
             missing.append('Не загружена версия проекта договора')
+        if not contract['reg_number']:
+            missing.append('Не указан номер по Directum')
     elif target == 'customer_signing':
         if not contract['reg_number']:
             missing.append('Не указан номер договора из Directum')
