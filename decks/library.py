@@ -16,7 +16,16 @@ TEXT_FIELDS = (
     'info_url', 'photo_path', 'source_note',
 )
 ENGINEERING_KEYS = ('electricity', 'gas', 'water', 'sewage')
-ENGINEERING_STATUSES = ('unknown', 'available', 'none', 'planned')
+# Код статуса -> подпись в интерфейсе (порядок = порядок в списках выбора).
+# Объёмы и мощности указываются текстом в полях *_note.
+ENGINEERING_STATUS_LABELS = {
+    'unknown': 'Требуется уточнение',
+    'available': 'Есть',
+    'possible': 'Возможно подключение',
+    'planned': 'Получены ТУ',
+    'none': 'Отсутствует',
+}
+ENGINEERING_STATUSES = tuple(ENGINEERING_STATUS_LABELS)
 
 # Все редактируемые поля версии (порядок = порядок колонок в INSERT).
 VERSION_FIELDS = (
