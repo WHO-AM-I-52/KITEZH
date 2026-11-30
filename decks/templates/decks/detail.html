@@ -8,9 +8,16 @@
 <div class="d-flex align-items-center mb-3">
   <h4 class="mb-0"><i class="bi bi-building me-2"></i>{{ site.title }}</h4>
   {% if not site.is_active %}<span class="badge bg-secondary ms-2">Деактивирована</span>{% endif %}
-  <a href="{{ url_for('decks.index') }}" class="btn btn-outline-secondary btn-sm ms-auto">
-    <i class="bi bi-arrow-left me-1"></i>К списку
-  </a>
+  <div class="ms-auto">
+    {% if can_edit %}
+    <a href="{{ url_for('decks.edit_site', site_id=site.site_id) }}" class="btn btn-primary btn-sm me-1">
+      <i class="bi bi-pencil me-1"></i>Править
+    </a>
+    {% endif %}
+    <a href="{{ url_for('decks.index') }}" class="btn btn-outline-secondary btn-sm">
+      <i class="bi bi-arrow-left me-1"></i>К списку
+    </a>
+  </div>
 </div>
 
 <div class="text-muted small mb-3">
