@@ -203,6 +203,23 @@ class TransitionTests(WorkflowTestBase):
         )
         self.assertFalse(ok)
 
+    def test_directum_review_requires_reg_number(self):
+        self._add_file('project')
+        ok, err = apply_transition(
+            self.conn, self._get(), 'customer_review', 1, '2026-11-16'
+        )
+        self.assertTrue(ok, err)
+        missing = stage_requirements(
+            self.conn, self._get(), 'directum_review'
+        )
+        self.assertIn('Не указан номер по Directum', missing)
+        ok, err = apply_transition(
+            self.conn, self._get(), 'directum_review', 1, '2026-11-16'
+        )
+        self.assertFalse(ok)
+        self.assertIn('Не указан номер по Directum', err)
+        self.assertEqual(self._get()['stage'], 'customer_review')
+
     def test_free_contract_skips_contract_required(self):
         self.conn.execute(
             "UPDATE contracts SET is_free=1 WHERE id=?", (self.contract_id,)
