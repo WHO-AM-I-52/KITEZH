@@ -1,0 +1,90 @@
+{% extends "base.html" %}
+
+{% block content %}
+{% macro row(label, value) -%}
+{% if value %}<tr><th class="text-muted fw-normal w-25">{{ label }}</th><td>{{ value }}</td></tr>{% endif %}
+{%- endmacro %}
+
+<div class="d-flex align-items-center mb-3">
+  <h4 class="mb-0"><i class="bi bi-building me-2"></i>{{ site.title }}</h4>
+  {% if not site.is_active %}<span class="badge bg-secondary ms-2">Деактивирована</span>{% endif %}
+  <a href="{{ url_for('decks.index') }}" class="btn btn-outline-secondary btn-sm ms-auto">
+    <i class="bi bi-arrow-left me-1"></i>К списку
+  </a>
+</div>
+
+<div class="text-muted small mb-3">
+  {{ version_label }} · версия {{ site.version_no }}
+  {% if site.change_comment %}· {{ site.change_comment }}{% endif %}
+</div>
+
+<div class="row g-3">
+  <div class="col-lg-7">
+    <div class="card mb-3">
+      <div class="card-header">Основные сведения</div>
+      <div class="card-body">
+        <table class="table table-sm mb-0">
+          <tbody>
+            {{ row('Адрес', site.address) }}
+            {{ row('Муниципальное образование', site.municipality) }}
+            {{ row('Район', site.district_name) }}
+            {{ row('Тип площадки', site_type_labels.get(site.site_type, site.site_type)) }}
+            {% if site.area_ha is not none %}{{ row('Площадь, га', site.area_ha) }}{% endif %}
+            {{ row('Площадь (текстом)', site.area_text) }}
+            {{ row('Форма собственности', site.ownership_form) }}
+            {{ row('Форма предоставления', site.provision_form) }}
+            {{ row('Категория земель', site.land_category) }}
+            {{ row('Кадастровые номера', site.cadastral_numbers) }}
+            {{ row('Описание', site.description) }}
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-header">Служебные сведения <span class="text-muted small">(в презентации — в заметках слайда)</span></div>
+      <div class="card-body">
+        <table class="table table-sm mb-0">
+          <tbody>
+            {{ row('Функциональное зонирование', site.functional_zoning) }}
+            {{ row('Территориальная зона', site.territorial_zone) }}
+            {{ row('ВРИ', site.vri) }}
+            {{ row('ЗОУИТ', site.zouit) }}
+            {{ row('Источник / примечание', site.source_note) }}
+            {% if site.info_url %}
+            <tr><th class="text-muted fw-normal w-25">Ссылка</th>
+              <td><a href="{{ site.info_url }}" target="_blank" rel="noopener noreferrer">{{ site.info_url }}</a></td></tr>
+            {% endif %}
+          </tbody>
+        </table>
+        {% if not (site.functional_zoning or site.territorial_zone or site.vri or site.zouit or site.source_note or site.info_url) %}
+        <div class="text-muted">Служебные сведения не заполнены.</div>
+        {% endif %}
+      </div>
+    </div>
+  </div>
+
+  <div class="col-lg-5">
+    <div class="card">
+      <div class="card-header">Инженерное обеспечение</div>
+      <div class="card-body">
+        <table class="table table-sm mb-0">
+          <tbody>
+            {% for key, title, letter in engineering %}
+            {% set status = site[key ~ '_status'] %}
+            {% set note = site[key ~ '_note'] %}
+            <tr>
+              <th class="text-muted fw-normal w-50">{{ title }}</th>
+              <td>
+                <div>{{ status_labels.get(status, status) }}</div>
+                {% if note %}<div class="small text-muted">{{ note }}</div>{% endif %}
+              </td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}
