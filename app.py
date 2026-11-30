@@ -194,6 +194,7 @@ from letters import letters_bp
 from tasks   import tasks_bp
 from contracts import contracts_bp
 from suggestions import suggestions_bp
+from decks.routes import decks_bp
 import services.backup_scheduler as backup_scheduler
 import services.investmap_rf_sync_background as investmap_rf_sync_background
 
@@ -212,6 +213,7 @@ for bp in [
     tasks_bp,
     contracts_bp,
     suggestions_bp,
+    decks_bp,
 ]:
     app.register_blueprint(bp)
 
