@@ -5,7 +5,8 @@
 # Источник — только БД Китежа: реестр investmap_rf_monitored_cards и последние
 # снимки investmap_rf_card_snapshots. К API функция не обращается.
 # Контракт как у library.py: соединение с row_factory = sqlite3.Row,
-# commit/rollback выполняет вызывающий код.
+# commit/rollback выполняет вызывающий код. Весь импорт идёт одной транзакцией:
+# если вызывающий код сделает rollback(), не сохранится ни одна карточка.
 #
 # Правила:
 #   * активная карточка без площадки -> новая площадка (версия 1);
@@ -74,6 +75,11 @@ def _new_report() -> dict:
 def sync_from_investmap(conn, user_id) -> dict:
     """Синхронизирует библиотеку с отслеживаемыми карточками; даёт отчёт."""
     report = _new_report()
+    # Без явного BEGIN SAVEPOINT сам открывает транзакцию, а RELEASE
+    # внешнего SAVEPOINT её фиксирует: rollback() вызывающего кода уже
+    # не отменил бы импортированные карточки.
+    if not conn.in_transaction:
+        conn.execute('BEGIN')
     cards = conn.execute(
         """SELECT m.global_id AS global_id, m.is_active AS is_active,
                   s.id AS snapshot_id, s.payload_json AS payload_json,
