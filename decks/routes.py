@@ -323,7 +323,7 @@ def toggle_active(site_id):
     return redirect(url_for('decks.detail', site_id=site_id))
 
 
-# ─── ИМПОРТ ИЗ ИНВЕСТКАРТЫ ──────────────────────────────────────────────────────────
+# ─── ИМПОРТ ИЗ ИНВЕСТКАРТЫ ──────────────────────────────────────────────────
 
 def _import_summary(report):
     """Короткая сводка отчёта импорта: только ненулевые показатели."""
@@ -362,3 +362,9 @@ def import_investmap():
     if len(errors) > IMPORT_ERRORS_SHOWN:
         flash(f'Ещё ошибок по карточкам: {len(errors) - IMPORT_ERRORS_SHOWN}', 'warning')
     return redirect(url_for('decks.index'))
+
+
+# Страница подборки обращения: маршруты /decks/request/<id> регистрируются
+# на decks_bp при импорте decks/deck_routes.py. Импорт в конце файла намеренно:
+# модуль берёт decks_bp, _db и константы отсюда.
+from decks import deck_routes  # noqa: E402,F401
