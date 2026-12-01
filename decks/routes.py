@@ -1,10 +1,10 @@
 # -*- coding: utf-8 -*-
 """Маршруты модуля подборок площадок (decks).
 
-Библиотека площадок: список с фильтрами, карточка, создание и правка.
-Каждая правка создаёт новую версию площадки. История версий и деактивация —
-следующим коммитом. Просмотр доступен всем вошедшим; правка — право
-can_classifiers или роль admin/manager.
+Библиотека площадок: список с фильтрами, карточка, создание, правка,
+история версий с выбором текущей версии (откат) и деактивация.
+Каждая правка создаёт новую версию площадки. Просмотр доступен всем
+вошедшим; правка — право can_classifiers или роль admin/manager.
 """
 from flask import (
     Blueprint, abort, flash, g, redirect, render_template, request, session,
@@ -76,9 +76,12 @@ def _require_edit():
 def index():
     """Список площадок библиотеки с фильтрами."""
     filters = {k: request.args.get(k, '').strip() for k in FILTER_KEYS}
+    can_edit = can_edit_library()
+    show_inactive = can_edit and request.args.get('show_inactive') == '1'
     conn = _db()
     try:
-        sites = library.list_sites(conn, filters)
+        sites = library.list_sites(
+            conn, filters, include_inactive=show_inactive)
     except LibraryError as exc:
         flash(str(exc), 'danger')
         sites = []
@@ -90,7 +93,7 @@ def index():
         site_type_labels=SITE_TYPE_LABELS,
         status_labels=library.ENGINEERING_STATUS_LABELS,
         engineering=ENGINEERING_TITLES,
-        can_edit=can_edit_library(),
+        can_edit=can_edit, show_inactive=show_inactive,
     )
 
 
@@ -191,3 +194,73 @@ def edit_site(site_id):
         return redirect(url_for('decks.detail', site_id=site_id))
     values = {f: site[f] for f in library.VERSION_FIELDS}
     return _render_form(values, site=site, is_new=False)
+
+
+# ─── ИСТОРИЯ ВЕРСИЙ И ДЕАКТИВАЦИЯ ────────────────────────────────────────────
+
+@decks_bp.route('/<int:site_id>/history')
+@login_required
+def history(site_id):
+    """История версий площадки (просмотр для всех, выбор версии — редакторам)."""
+    conn = _db()
+    site = library.get_site(conn, site_id)
+    if site is None:
+        abort(404)
+    versions = library.list_versions(conn, site_id)
+    return render_template(
+        'decks/history.html',
+        site=site, versions=versions,
+        labels={v['id']: library.version_label(v) for v in versions},
+        can_edit=can_edit_library(),
+    )
+
+
+@decks_bp.route('/<int:site_id>/versions/<int:version_id>/current',
+                methods=['POST'])
+@login_required
+def set_current(site_id, version_id):
+    """Сделать версию текущей (откат на прежнюю). Версии не удаляются."""
+    _require_edit()
+    conn = _db()
+    if library.get_site(conn, site_id) is None:
+        abort(404)
+    try:
+        library.set_current_version(conn, site_id, version_id)
+        conn.commit()
+    except LibraryError as exc:
+        conn.rollback()
+        flash(str(exc), 'danger')
+        return redirect(url_for('decks.history', site_id=site_id))
+    except Exception:
+        conn.rollback()
+        raise
+    version = library.get_version(conn, version_id)
+    log_action(conn, session['user_id'], 'deck_site_version',
+               detail=(f'Площадка #{site_id}: текущая версия '
+                       f"{version['version_no']}"))
+    flash(f"Текущая версия: {version['version_no']}", 'success')
+    return redirect(url_for('decks.history', site_id=site_id))
+
+
+@decks_bp.route('/<int:site_id>/active', methods=['POST'])
+@login_required
+def toggle_active(site_id):
+    """Деактивация площадки или возврат в библиотеку (удаления нет)."""
+    _require_edit()
+    conn = _db()
+    site = library.get_site(conn, site_id)
+    if site is None:
+        abort(404)
+    make_active = not bool(site['is_active'])
+    try:
+        library.set_active(conn, site_id, make_active)
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
+    log_action(conn, session['user_id'], 'deck_site_active',
+               detail=(f'Площадка #{site_id}: '
+                       f"{'возвращена в библиотеку' if make_active else 'деактивирована'}"))
+    flash('Площадка возвращена в библиотеку' if make_active
+          else 'Площадка деактивирована и не будет предлагаться при выборе', 'success')
+    return redirect(url_for('decks.detail', site_id=site_id))
