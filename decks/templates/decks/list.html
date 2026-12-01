@@ -100,8 +100,9 @@
             <th>№</th>
             <th>Название</th>
             <th>Район</th>
+            <th>Вид</th>
             <th>Тип</th>
-            <th class="text-end">Площадь, га</th>
+            <th class="text-end">Площадь</th>
             <th>Инженерия</th>
             <th>Версия</th>
           </tr>
@@ -115,8 +116,9 @@
               {% if site.address %}<div class="small text-muted">{{ site.address }}</div>{% endif %}
             </td>
             <td>{{ site.district_name or '—' }}</td>
+            <td>{{ object_kind_labels.get(site.object_kind, '—') }}</td>
             <td>{{ site_type_labels.get(site.site_type, site.site_type or '—') }}</td>
-            <td class="text-end">{% if site.area_ha is not none %}{{ site.area_ha }}{% else %}—{% endif %}</td>
+            <td class="text-end">{% if site.area_text %}{{ site.area_text }}{% elif site.area_ha is not none %}{{ site.area_ha }} га{% else %}—{% endif %}</td>
             <td>
               {% for key, title, letter in engineering %}
               {{ eng_badge(site[key ~ '_status'], letter, title) }}

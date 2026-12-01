@@ -38,6 +38,15 @@
         {{ text_field('address', 'Адрес') }}
         {{ text_field('municipality', 'Муниципальное образование') }}
         <div class="col-md-4">
+          <label class="form-label small mb-1">Вид объекта</label>
+          <select name="object_kind" class="form-select form-select-sm">
+            {% for code, label in object_kind_labels.items() %}
+            <option value="{{ code }}" {% if (values.get('object_kind') or 'land') == code %}selected{% endif %}>{{ label }}</option>
+            {% endfor %}
+          </select>
+          <div class="form-text">От вида зависит шаблон слайда: у здания и помещения нет блока «Категория земель».</div>
+        </div>
+        <div class="col-md-4">
           <label class="form-label small mb-1">Район</label>
           <select name="district_id" class="form-select form-select-sm">
             <option value="">— не указан —</option>
@@ -55,14 +64,14 @@
             {% endfor %}
           </select>
         </div>
-        {{ text_field('area_ha', 'Площадь, га (числом, для фильтра)', col='col-md-2') }}
-        {{ text_field('area_text', 'Площадь текстом (как на слайде)', col='col-md-2') }}
+        {{ text_field('area_ha', 'Площадь, га (числом, для фильтра)', col='col-md-3') }}
+        {{ text_field('area_text', 'Площадь текстом (как на слайде)', col='col-md-3') }}
         {{ text_field('ownership_form', 'Форма собственности') }}
         {{ text_field('provision_form', 'Форма предоставления') }}
         {{ text_field('land_category', 'Категория земель') }}
         {{ text_field('info_url', 'Ссылка на информацию (значок «i»)') }}
         {{ area_field('cadastral_numbers', 'Кадастровые номера') }}
-        {{ area_field('description', 'Описание') }}
+        {{ area_field('description', 'Описание', col='col-md-12') }}
       </div>
     </div>
   </div>

@@ -45,6 +45,7 @@
       <div class="card-body">
         <table class="table table-sm mb-0">
           <tbody>
+            {{ row('Вид объекта', object_kind_labels.get(site.object_kind, site.object_kind)) }}
             {{ row('Адрес', site.address) }}
             {{ row('Муниципальное образование', site.municipality) }}
             {{ row('Район', site.district_name) }}

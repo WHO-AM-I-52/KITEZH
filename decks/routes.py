@@ -19,7 +19,7 @@ from core.activity_log import log_action
 from core.auth_utils import get_user_perm, login_required
 from db import get_db
 from decks import investmap_import, library, photos
-from decks.labels import SITE_TYPE_LABELS
+from decks.labels import OBJECT_KIND_LABELS, SITE_TYPE_LABELS
 from decks.library import LibraryError
 
 decks_bp = Blueprint('decks', __name__, url_prefix='/decks',
@@ -108,6 +108,7 @@ def index():
         'decks/list.html',
         sites=sites, filters=filters, districts=districts,
         site_type_labels=SITE_TYPE_LABELS,
+        object_kind_labels=OBJECT_KIND_LABELS,
         status_labels=library.ENGINEERING_STATUS_LABELS,
         engineering=ENGINEERING_TITLES,
         can_edit=can_edit, show_inactive=show_inactive,
@@ -126,6 +127,7 @@ def detail(site_id):
         site=site,
         version_label=library.version_label(site),
         site_type_labels=SITE_TYPE_LABELS,
+        object_kind_labels=OBJECT_KIND_LABELS,
         status_labels=library.ENGINEERING_STATUS_LABELS,
         engineering=ENGINEERING_TITLES,
         can_edit=can_edit_library(),
@@ -175,6 +177,7 @@ def _render_form(values, site=None, is_new=True, status=200):
         values=values, site=site, is_new=is_new, districts=districts,
         comment=request.form.get('change_comment', ''),
         site_type_labels=SITE_TYPE_LABELS,
+        object_kind_labels=OBJECT_KIND_LABELS,
         status_labels=library.ENGINEERING_STATUS_LABELS,
         engineering=ENGINEERING_TITLES,
     ), status
