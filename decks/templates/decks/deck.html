@@ -1,0 +1,163 @@
+{% extends "base.html" %}
+
+{% block content %}
+<div class="d-flex align-items-center mb-3 flex-wrap gap-2">
+  <a href="{{ url_for('requests.view_request', rid=rid) }}" class="btn btn-sm btn-outline-secondary">
+    <i class="bi bi-arrow-left"></i>
+  </a>
+  <h4 class="mb-0"><i class="bi bi-collection me-2"></i>Подборка площадок</h4>
+  <span class="text-muted">
+    {% if req.request_number %}№ {{ req.request_number }} · {% endif %}{{ req.project_name or req.applicant_short_name or '—' }}
+  </span>
+  <span class="badge bg-light text-dark border ms-auto">Статус обращения: {{ status_label }}</span>
+</div>
+
+{% if not access.can_edit %}
+<div class="alert alert-secondary py-2 small">
+  <i class="bi bi-eye me-1"></i>Режим просмотра. {{ access.reason }}
+</div>
+{% endif %}
+
+{% if not deck %}
+<div class="card"><div class="card-body text-muted">Подборка для этого обращения ещё не создана.</div></div>
+{% else %}
+
+<div class="card mb-3">
+  <div class="card-header">Титульный слайд</div>
+  <div class="card-body">
+    <div class="small text-muted mb-2">
+      Заголовок «{{ settings.get('title_heading', '') }}» и регион «{{ settings.get('title_region', '') }}» подставляются автоматически.
+    </div>
+    <form method="post" action="{{ url_for('decks.deck_title', rid=rid) }}">
+      <div class="row g-2">
+        <div class="col-md-9">
+          <label class="form-label small mb-1">Назначение и заявитель (две строки: проект, затем заявитель)</label>
+          <textarea name="title_text" rows="2" class="form-control form-control-sm" {% if not access.can_edit %}readonly{% endif %}>{{ deck.title_text or '' }}</textarea>
+        </div>
+        <div class="col-md-3">
+          <label class="form-label small mb-1">Год</label>
+          <input type="text" name="title_date" value="{{ deck.title_date or '' }}" class="form-control form-control-sm" {% if not access.can_edit %}readonly{% endif %}>
+        </div>
+      </div>
+      {% if access.can_edit %}
+      <button type="submit" class="btn btn-primary btn-sm mt-2"><i class="bi bi-check-lg me-1"></i>Сохранить титул</button>
+      {% endif %}
+    </form>
+  </div>
+</div>
+
+<div class="card mb-3">
+  <div class="card-header">Слайды с площадками: {{ slides|length }}</div>
+  <div class="card-body">
+    {% if slides %}
+    <div class="table-responsive">
+      <table class="table table-hover align-middle mb-0">
+        <thead>
+          <tr><th>№</th><th>Площадка</th><th>Вид</th><th>Площадь</th><th>Пометки</th><th class="text-end">Действия</th></tr>
+        </thead>
+        <tbody>
+          {% for s in slides %}
+          <tr>
+            <td>{{ s.slide_order }}</td>
+            <td>
+              <a href="{{ url_for('decks.deck_slide_edit', rid=rid, slide_id=s.id) }}">{{ s.data.title }}</a>
+              {% if s.data.address %}<div class="small text-muted">{{ s.data.address }}</div>{% endif %}
+            </td>
+            <td>{{ object_kind_labels.get(s.data.object_kind, '—') }}</td>
+            <td>{{ s.data.area_text or '—' }}</td>
+            <td>
+              <span class="text-muted small">v{{ s.version_no }}</span>
+              {% if s.is_modified %}<span class="badge bg-warning text-dark ms-1">изменён в подборке</span>{% endif %}
+              {% if s.has_newer_version %}<span class="badge bg-info text-dark ms-1">есть новая версия</span>{% endif %}
+              {% if not s.site_active %}<span class="badge bg-secondary ms-1">деактивирована в библиотеке</span>{% endif %}
+            </td>
+            <td class="text-end text-nowrap">
+              <a href="{{ url_for('decks.deck_slide_edit', rid=rid, slide_id=s.id) }}" class="btn btn-outline-secondary btn-sm" title="{{ 'Править' if access.can_edit else 'Открыть' }}">
+                <i class="bi bi-{{ 'pencil' if access.can_edit else 'eye' }}"></i>
+              </a>
+              {% if access.can_edit %}
+              {% if s.has_newer_version %}
+              <form method="post" action="{{ url_for('decks.deck_slide_refresh', rid=rid, slide_id=s.id) }}" class="d-inline"
+                    onsubmit="return confirm('Перевести слайд на текущую версию площадки? Ваши правки полей, отличающиеся от новой версии, сохранятся.');">
+                <button type="submit" class="btn btn-outline-info btn-sm" title="Обновить до текущей версии"><i class="bi bi-arrow-repeat"></i></button>
+              </form>
+              {% endif %}
+              <form method="post" action="{{ url_for('decks.deck_slide_move', rid=rid, slide_id=s.id) }}" class="d-inline">
+                <input type="hidden" name="direction" value="up">
+                <button type="submit" class="btn btn-outline-secondary btn-sm" title="Выше" {% if loop.first %}disabled{% endif %}><i class="bi bi-arrow-up"></i></button>
+              </form>
+              <form method="post" action="{{ url_for('decks.deck_slide_move', rid=rid, slide_id=s.id) }}" class="d-inline">
+                <input type="hidden" name="direction" value="down">
+                <button type="submit" class="btn btn-outline-secondary btn-sm" title="Ниже" {% if loop.last %}disabled{% endif %}><i class="bi bi-arrow-down"></i></button>
+              </form>
+              <form method="post" action="{{ url_for('decks.deck_slide_remove', rid=rid, slide_id=s.id) }}" class="d-inline"
+                    onsubmit="return confirm('Убрать площадку из подборки? В библиотеке она останется.');">
+                <button type="submit" class="btn btn-outline-danger btn-sm" title="Убрать из подборки"><i class="bi bi-x-lg"></i></button>
+              </form>
+              {% endif %}
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% else %}
+    <div class="text-muted">В подборке пока нет площадок.</div>
+    {% endif %}
+  </div>
+</div>
+
+{% if access.can_edit %}
+<div class="card mb-3">
+  <div class="card-header">Добавить площадку из библиотеки</div>
+  <div class="card-body">
+    <form method="get" class="row g-2 mb-3">
+      <div class="col-md-8">
+        <input type="text" name="q" value="{{ query }}" class="form-control form-control-sm" placeholder="Название, адрес, муниципалитет, кадастровый номер">
+      </div>
+      <div class="col-md-4">
+        <button type="submit" class="btn btn-primary btn-sm"><i class="bi bi-search me-1"></i>Найти</button>
+        <a href="{{ url_for('decks.request_deck', rid=rid) }}" class="btn btn-outline-secondary btn-sm">Сбросить</a>
+      </div>
+    </form>
+    {% if candidates %}
+    <div class="table-responsive">
+      <table class="table table-sm align-middle mb-0">
+        <tbody>
+          {% for c in candidates %}
+          <tr>
+            <td>
+              <a href="{{ url_for('decks.detail', site_id=c.site_id) }}" target="_blank" rel="noopener">{{ c.title }}</a>
+              {% if c.address %}<div class="small text-muted">{{ c.address }}</div>{% endif %}
+            </td>
+            <td>{{ object_kind_labels.get(c.object_kind, '—') }}</td>
+            <td>{{ c.area_text or '—' }}</td>
+            <td class="text-end">
+              <form method="post" action="{{ url_for('decks.deck_add', rid=rid) }}" class="d-inline">
+                <input type="hidden" name="site_id" value="{{ c.site_id }}">
+                <button type="submit" class="btn btn-outline-primary btn-sm"><i class="bi bi-plus-lg me-1"></i>Добавить</button>
+              </form>
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% if total_candidates > shown %}
+    <div class="small text-muted mt-2">Показаны первые {{ shown }} из {{ total_candidates }}. Уточните поиск.</div>
+    {% endif %}
+    {% else %}
+    <div class="text-muted">Подходящих площадок нет{% if query %} (поиск: «{{ query }}»){% endif %}.</div>
+    {% endif %}
+  </div>
+</div>
+{% endif %}
+
+<div class="card mb-3">
+  <div class="card-header">Заключительный слайд</div>
+  <div class="card-body small text-muted">
+    Контакты КРНО подставляются автоматически: {{ settings.get('contacts_phone', '') }}, {{ settings.get('contacts_email', '') }}, {{ settings.get('contacts_site', '') }}.
+  </div>
+</div>
+{% endif %}
+{% endblock %}
