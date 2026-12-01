@@ -3,21 +3,22 @@
 
 Библиотека площадок: список с фильтрами, карточка, создание, правка
 (включая одно фото на версию), история версий с выбором текущей
-версии (откат) и деактивация. Каждая правка создаёт новую версию
+версии (откат), деактивация и импорт из отслеживаемых карточек
+Инвестиционной карты. Каждая правка создаёт новую версию
 площадки. Просмотр доступен всем вошедшим; правка — право
 can_classifiers или роль admin/manager.
 """
 import os
 
 from flask import (
-    Blueprint, abort, flash, g, redirect, render_template, request,
-    send_file, session, url_for,
+    Blueprint, abort, current_app, flash, g, redirect, render_template,
+    request, send_file, session, url_for,
 )
 
 from core.activity_log import log_action
 from core.auth_utils import get_user_perm, login_required
 from db import get_db
-from decks import library, photos
+from decks import investmap_import, library, photos
 from decks.labels import SITE_TYPE_LABELS
 from decks.library import LibraryError
 
@@ -35,6 +36,19 @@ FILTER_KEYS = (
     'q', 'district_id', 'site_type', 'area_min', 'area_max',
     'electricity', 'gas', 'water', 'sewage',
 )
+
+# Ключ отчёта импорта -> подпись в сообщении (показываются только ненулевые).
+IMPORT_REPORT_LINES = (
+    ('created', 'создано площадок'),
+    ('updated', 'обновлено (новая версия)'),
+    ('unchanged', 'без изменений'),
+    ('deactivated', 'деактивировано (карточка снята с мониторинга)'),
+    ('inactive_in_library', 'выключены в библиотеке и не возвращены'),
+    ('changed_in_api_manual',
+     'изменились на карте, но площадку правили вручную'),
+    ('no_snapshot', 'карточек без снимка'),
+)
+IMPORT_ERRORS_SHOWN = 5
 
 
 # ─── СОЕДИНЕНИЕ НА ВРЕМЯ ЗАПРОСА ────────────────────────────────────────────
@@ -59,7 +73,7 @@ def _close_db(exc):
         conn.close()
 
 
-# ─── ПРАВА ────────────────────────────────────────────────────────────────────────────────
+# ─── ПРАВА ─────────────────────────────────────────────────────────────────────────────────────────
 
 def can_edit_library():
     """Правка библиотеки: can_classifiers (admin — всегда) или роль manager."""
@@ -72,7 +86,7 @@ def _require_edit():
         abort(403)
 
 
-# ─── СПИСОК И КАРТОЧКА ──────────────────────────────────────────────────────────────
+# ─── СПИСОК И КАРТОЧКА ─────────────────────────────────────────────────────────────────────────
 
 @decks_bp.route('/')
 @login_required
@@ -130,7 +144,7 @@ def photo(name):
     return send_file(path, mimetype=mimetype, max_age=86400)
 
 
-# ─── СОЗДАНИЕ И ПРАВКА ────────────────────────────────────────────────
+# ─── СОЗДАНИЕ И ПРАВКА ───────────────────────────────────────────────────────────────
 
 def _form_values():
     return {f: request.form.get(f, '') for f in library.VERSION_FIELDS}
@@ -236,7 +250,7 @@ def edit_site(site_id):
     return _render_form(values, site=site, is_new=False)
 
 
-# ─── ИСТОРИЯ ВЕРСИЙ И ДЕАКТИВАЦИЯ ────────────────────────────────────────────
+# ─── ИСТОРИЯ ВЕРСИЙ И ДЕАКТИВАЦИЯ ────────────────────────────────────────────────────────
 
 @decks_bp.route('/<int:site_id>/history')
 @login_required
@@ -304,3 +318,44 @@ def toggle_active(site_id):
     flash('Площадка возвращена в библиотеку' if make_active
           else 'Площадка деактивирована и не будет предлагаться при выборе', 'success')
     return redirect(url_for('decks.detail', site_id=site_id))
+
+
+# ─── ИМПОРТ ИЗ ИНВЕСТКАРТЫ ──────────────────────────────────────────────────────────
+
+def _import_summary(report):
+    """Короткая сводка отчёта импорта: только ненулевые показатели."""
+    parts = ['%s: %d' % (label, report[key])
+             for key, label in IMPORT_REPORT_LINES if report[key]]
+    return '; '.join(parts) if parts else 'отслеживаемых карточек для импорта нет'
+
+
+@decks_bp.route('/import-investmap', methods=['POST'])
+@login_required
+def import_investmap():
+    """Импорт площадок из отслеживаемых карточек Инвесткарты.
+
+    Запросов к API нет: берутся сохранённые снимки. Импорт — одна
+    транзакция: при сбое не сохраняется ничего.
+    """
+    _require_edit()
+    conn = _db()
+    try:
+        report = investmap_import.sync_from_investmap(
+            conn, session['user_id'])
+        conn.commit()
+    except Exception as exc:
+        conn.rollback()
+        current_app.logger.exception('Импорт из Инвесткарты не выполнен')
+        flash(f'Импорт из Инвесткарты не выполнен, изменений нет: {exc}', 'danger')
+        return redirect(url_for('decks.index'))
+    summary = _import_summary(report)
+    log_action(conn, session['user_id'], 'deck_investmap_import',
+               detail=f'Импорт из Инвесткарты: {summary}')
+    errors = report['errors']
+    flash('Импорт из Инвесткарты завершён. ' + summary,
+          'warning' if errors else 'success')
+    for global_id, text in errors[:IMPORT_ERRORS_SHOWN]:
+        flash(f'Карточка {global_id} не импортирована: {text}', 'warning')
+    if len(errors) > IMPORT_ERRORS_SHOWN:
+        flash(f'Ещё ошибок по карточкам: {len(errors) - IMPORT_ERRORS_SHOWN}', 'warning')
+    return redirect(url_for('decks.index'))
