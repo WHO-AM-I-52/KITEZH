@@ -85,6 +85,13 @@ class HelpersTest(unittest.TestCase):
         self.assertEqual(m.format_number(93.4), '93,4')
         self.assertEqual(m.format_number(1234567.0), '1234567')
 
+    def test_format_number_groups_thousands(self):
+        self.assertEqual(m.format_number(18633.0, True), '18 633')
+        self.assertEqual(m.format_number(5450.0, True), '5 450')
+        self.assertEqual(m.format_number(1234567.5, True), '1 234 567,5')
+        self.assertEqual(m.format_number(93.4, True), '93,4')
+        self.assertEqual(m.format_number(999.0, True), '999')
+
     def test_land_category_short(self):
         long = ('Земли промышленности, энергетики, транспорта, связи, '
                 'радиовещания, телевидения, информатики, земли для '
@@ -127,6 +134,25 @@ class HelpersTest(unittest.TestCase):
                                'МВт'))
         self.assertIsNone(m.engineering_note(None, 'МВт'))
 
+    def test_area_always_with_tilde(self):
+        self.assertEqual(m.area_fields({'landArea': 4.0}), (4.0, '~ 4 Га'))
+        self.assertEqual(m.area_fields({'areaPropertyComplex': 93.4}),
+                         (None, '~ 93,4 кв. м'))
+        self.assertEqual(m.area_fields({'areaPropertyComplex': 18633}),
+                         (None, '~ 18 633 кв. м'))
+        self.assertEqual(m.area_fields({'landArea': 0}), (None, None))
+
+    def test_snapshot_date_moscow(self):
+        self.assertEqual(m._snapshot_date('2026-11-30 09:15:00'), '30.11.2026')
+        self.assertEqual(m._snapshot_date('2026-12-01T08:00:00+00:00'),
+                         '01.12.2026')
+        # 22:30 UTC — уже следующий день по Москве.
+        self.assertEqual(m._snapshot_date('2026-11-30T22:30:00+00:00'),
+                         '01.12.2026')
+        for bad in (None, '', 'не дата'):
+            with self.subTest(bad=bad):
+                self.assertEqual(m._snapshot_date(bad), '')
+
 
 class PayloadToVersionTest(unittest.TestCase):
 
@@ -140,7 +166,7 @@ class PayloadToVersionTest(unittest.TestCase):
         self.assertEqual(d['title'], LAND['siteName'])
         self.assertEqual(d['site_type'], 'brownfield')
         self.assertEqual(d['area_ha'], 3.86)
-        self.assertEqual(d['area_text'], '3,86 Га')
+        self.assertEqual(d['area_text'], '~ 3,86 Га')
         self.assertEqual(d['ownership_form'], 'Региональная')
         self.assertEqual(d['provision_form'], 'Аренда, Продажа')
         self.assertEqual(d['land_category'], 'Земли населенных пунктов')
@@ -160,7 +186,7 @@ class PayloadToVersionTest(unittest.TestCase):
     def test_building_area_in_square_metres(self):
         d = m.payload_to_version_data(BUILDING)
         self.assertIsNone(d['area_ha'])
-        self.assertEqual(d['area_text'], '93,4 м²')
+        self.assertEqual(d['area_text'], '~ 93,4 кв. м')
         self.assertEqual(d['cadastral_numbers'], '52:06:0110011:310')
         self.assertIsNone(d['land_category'])
         self.assertEqual(

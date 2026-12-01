@@ -7,7 +7,9 @@
 
 import html
 import re
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
+
+MSK = timezone(timedelta(hours=3))
 
 SITE_TYPES = {
     'гринфилд': 'greenfield',
@@ -75,10 +77,16 @@ def _number(value):
     return number if number > 0 else None
 
 
-def format_number(number: float) -> str:
-    """3.86 -> '3,86'; 4.0 -> '4'; не более двух знаков."""
+def format_number(number: float, group: bool = False) -> str:
+    """3.86 -> '3,86'; 4.0 -> '4'; не более двух знаков.
+
+    group=True разделяет тысячи пробелом: 18633 -> '18 633'.
+    """
     text = ('%.2f' % number).rstrip('0').rstrip('.')
-    return text.replace('.', ',')
+    whole, _, fraction = text.partition('.')
+    if group:
+        whole = '{:,}'.format(int(whole)).replace(',', ' ')
+    return whole + (',' + fraction if fraction else '')
 
 
 def short_land_category(value) -> str:
@@ -106,13 +114,17 @@ def site_type_code(value):
 
 
 def area_fields(payload: dict):
-    """(area_ha, area_text): участок — в га; здание или помещение — в м²."""
+    """(area_ha, area_text): участок — в га; здание или помещение — в кв. м.
+
+    Текст площади всегда с тильдой, как на слайдах-образцах: «~ 3,86 Га»,
+    «~ 18 633 кв. м».
+    """
     land = _number(payload.get('landArea'))
     if land is not None:
-        return round(land, 4), format_number(land) + ' Га'
+        return round(land, 4), '~ ' + format_number(land, True) + ' Га'
     building = _number(payload.get('areaPropertyComplex'))
     if building is not None:
-        return None, format_number(building) + ' м²'
+        return None, '~ ' + format_number(building, True) + ' кв. м'
     return None, None
 
 
@@ -137,11 +149,18 @@ def engineering_note(block, unit: str):
 
 
 def _snapshot_date(fetched_at) -> str:
+    """Дата снимка ДД.ММ.ГГГГ по Москве.
+
+    Принимает '2026-11-30 09:15:00' и ISO '2026-11-30T09:15:00+00:00';
+    время без пояснения часового пояса считается UTC.
+    """
     try:
-        return datetime.strptime(
-            str(fetched_at)[:19], '%Y-%m-%d %H:%M:%S').strftime('%d.%m.%Y')
-    except (TypeError, ValueError):
+        moment = datetime.fromisoformat(str(fetched_at or '').strip())
+    except ValueError:
         return ''
+    if moment.tzinfo is None:
+        moment = moment.replace(tzinfo=timezone.utc)
+    return moment.astimezone(MSK).strftime('%d.%m.%Y')
 
 
 def payload_to_version_data(payload: dict, fetched_at=None) -> dict:
