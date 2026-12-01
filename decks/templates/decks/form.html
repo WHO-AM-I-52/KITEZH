@@ -29,7 +29,7 @@
 </div>
 {% endif %}
 
-<form method="post" action="{% if is_new %}{{ url_for('decks.new_site') }}{% else %}{{ url_for('decks.edit_site', site_id=site.site_id) }}{% endif %}">
+<form method="post" enctype="multipart/form-data" action="{% if is_new %}{{ url_for('decks.new_site') }}{% else %}{{ url_for('decks.edit_site', site_id=site.site_id) }}{% endif %}">
   <div class="card mb-3">
     <div class="card-header">Основные сведения</div>
     <div class="card-body">
@@ -64,6 +64,25 @@
         {{ area_field('cadastral_numbers', 'Кадастровые номера') }}
         {{ area_field('description', 'Описание') }}
       </div>
+    </div>
+  </div>
+
+  <div class="card mb-3">
+    <div class="card-header">Фото площадки <span class="text-muted small">(одно; JPG или PNG, до 25 МБ)</span></div>
+    <div class="card-body">
+      {% set cur_photo = site.photo_path if site else '' %}
+      {% if cur_photo %}
+      <div class="mb-2">
+        <img src="{{ url_for('decks.photo', name=cur_photo) }}" alt="Текущее фото" class="img-thumbnail" style="max-height:200px">
+      </div>
+      <div class="form-check mb-2">
+        <input class="form-check-input" type="checkbox" name="remove_photo" value="1" id="remove_photo">
+        <label class="form-check-label small" for="remove_photo">Удалить фото (в новой версии; в старых версиях оно останется)</label>
+      </div>
+      {% endif %}
+      <label class="form-label small mb-1">{% if cur_photo %}Заменить фото{% else %}Загрузить фото{% endif %}</label>
+      <input type="file" name="photo" accept=".jpg,.jpeg,.png,image/jpeg,image/png" class="form-control form-control-sm">
+      <div class="form-text">Если после ошибки в форме страница перезагрузилась, выберите файл заново.</div>
     </div>
   </div>
 
