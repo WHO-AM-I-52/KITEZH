@@ -10,6 +10,10 @@
 #                                           умолчанию) или 'investmap';
 #   site_slide_versions.source_snapshot_id — id снимка API, из которого
 #                                           создана версия.
+# Вид объекта:
+#   site_slide_versions.object_kind       — 'land' (по умолчанию), 'building'
+#                                           или 'room'; от него зависит шаблон
+#                                           слайда.
 # Колонки добавляются в уже существующие таблицы через ALTER TABLE.
 
 import sqlite3
@@ -60,7 +64,8 @@ CREATE TABLE IF NOT EXISTS site_slide_versions (
     created_by         INTEGER,
     created_at         TEXT DEFAULT CURRENT_TIMESTAMP,
     source             TEXT NOT NULL DEFAULT 'manual',
-    source_snapshot_id INTEGER
+    source_snapshot_id INTEGER,
+    object_kind        TEXT NOT NULL DEFAULT 'land'
 );
 CREATE UNIQUE INDEX IF NOT EXISTS idx_ssv_site_ver
     ON site_slide_versions(site_id, version_no);
@@ -111,6 +116,7 @@ _ADDED_COLUMNS = (
     ('site_slides', 'source_global_id', 'INTEGER'),
     ('site_slide_versions', 'source', "TEXT NOT NULL DEFAULT 'manual'"),
     ('site_slide_versions', 'source_snapshot_id', 'INTEGER'),
+    ('site_slide_versions', 'object_kind', "TEXT NOT NULL DEFAULT 'land'"),
 )
 
 _DEFAULT_SETTINGS = [

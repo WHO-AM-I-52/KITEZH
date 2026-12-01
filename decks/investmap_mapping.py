@@ -39,6 +39,15 @@ LAND_CATEGORY_SHORT = (
      'Земли особо охраняемых территорий'),
 )
 
+# formatSites в API: «Земельный участок», «Здания и сооружения», «Помещение».
+# Ключевое слово (без учёта регистра) -> вид объекта библиотеки.
+OBJECT_KIND_KEYWORDS = (
+    ('помещ', 'room'),
+    ('здани', 'building'),
+    ('сооруж', 'building'),
+    ('участ', 'land'),
+)
+
 _TAG_BREAK = re.compile(r'(?i)<\s*br\s*/?\s*>|</\s*(p|div|li|h\d)\s*>')
 _TAG = re.compile(r'<[^>]+>')
 _SPACES = re.compile(r'[ \t\r\f\v]+')
@@ -111,6 +120,25 @@ def site_type_code(value):
         if text in SITE_TYPES:
             return SITE_TYPES[text]
     return 'other' if any(clean_text(i) for i in items) else None
+
+
+def object_kind_code(payload: dict) -> str:
+    """Вид объекта: land / building / room.
+
+    Сначала по formatSites; если значение не распознано — по площадям:
+    есть площадь объекта, но нет площади участка -> здание; иначе участок.
+    """
+    items = payload.get('formatSites')
+    items = items if isinstance(items, list) else [items]
+    for item in items:
+        text = clean_text(item).casefold()
+        for keyword, code in OBJECT_KIND_KEYWORDS:
+            if keyword in text:
+                return code
+    if (_number(payload.get('landArea')) is None
+            and _number(payload.get('areaPropertyComplex')) is not None):
+        return 'building'
+    return 'land'
 
 
 def area_fields(payload: dict):
@@ -199,6 +227,7 @@ def payload_to_version_data(payload: dict, fetched_at=None) -> dict:
         'info_url': None,
         'photo_path': None,
         'source_note': source,
+        'object_kind': object_kind_code(payload),
     }
     for key, block_name, unit in RESOURCES:
         block = payload.get(block_name)

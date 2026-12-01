@@ -27,10 +27,15 @@ ENGINEERING_STATUS_LABELS = {
 }
 ENGINEERING_STATUSES = tuple(ENGINEERING_STATUS_LABELS)
 
+# Вид объекта: земельный участок, здание, помещение (подписи — decks/labels.py).
+OBJECT_KINDS = ('land', 'building', 'room')
+DEFAULT_OBJECT_KIND = 'land'
+
 # Все редактируемые поля версии (порядок = порядок колонок в INSERT).
 VERSION_FIELDS = (
     TEXT_FIELDS[:3] + ('district_id', 'area_ha') + TEXT_FIELDS[3:]
     + tuple(f'{k}_status' for k in ENGINEERING_KEYS)
+    + ('object_kind',)
 )
 
 MSK = timezone(timedelta(hours=3))
@@ -71,6 +76,10 @@ def clean_version_data(data: dict) -> dict:
             v = _to_int(v, 'Район')
         elif f == 'area_ha':
             v = _to_float(v, 'Площадь, га')
+        elif f == 'object_kind':
+            v = (str(v).strip() if v is not None else '') or DEFAULT_OBJECT_KIND
+            if v not in OBJECT_KINDS:
+                raise LibraryError('Некорректный вид объекта')
         elif f.endswith('_status') and f[:-7] in ENGINEERING_KEYS:
             v = (v or 'unknown')
             if v not in ENGINEERING_STATUSES:
