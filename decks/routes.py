@@ -1,20 +1,23 @@
 # -*- coding: utf-8 -*-
 """Маршруты модуля подборок площадок (decks).
 
-Библиотека площадок: список с фильтрами, карточка, создание, правка,
-история версий с выбором текущей версии (откат) и деактивация.
-Каждая правка создаёт новую версию площадки. Просмотр доступен всем
-вошедшим; правка — право can_classifiers или роль admin/manager.
+Библиотека площадок: список с фильтрами, карточка, создание, правка
+(включая одно фото на версию), история версий с выбором текущей
+версии (откат) и деактивация. Каждая правка создаёт новую версию
+площадки. Просмотр доступен всем вошедшим; правка — право
+can_classifiers или роль admin/manager.
 """
+import os
+
 from flask import (
-    Blueprint, abort, flash, g, redirect, render_template, request, session,
-    url_for,
+    Blueprint, abort, flash, g, redirect, render_template, request,
+    send_file, session, url_for,
 )
 
 from core.activity_log import log_action
 from core.auth_utils import get_user_perm, login_required
 from db import get_db
-from decks import library
+from decks import library, photos
 from decks.labels import SITE_TYPE_LABELS
 from decks.library import LibraryError
 
@@ -115,10 +118,39 @@ def detail(site_id):
     )
 
 
-# ─── СОЗДАНИЕ И ПРАВКА ────────────────────────────────────────────────────────
+@decks_bp.route('/photo/<name>')
+@login_required
+def photo(name):
+    """Фото площадки (для всех вошедших). Допускаются только имена
+    вида <32 hex>.jpg|png — выход за пределы каталога невозможен."""
+    path = photos.photo_abs_path(name)
+    if path is None or not os.path.isfile(path):
+        abort(404)
+    mimetype = 'image/png' if name.endswith('.png') else 'image/jpeg'
+    return send_file(path, mimetype=mimetype, max_age=86400)
+
+
+# ─── СОЗДАНИЕ И ПРАВКА ────────────────────────────────────────────────
 
 def _form_values():
     return {f: request.form.get(f, '') for f in library.VERSION_FIELDS}
+
+
+def _apply_photo(values, current_photo):
+    """Фото из формы: новый файл заменяет текущее, флажок
+    «Удалить фото» убирает его из новой версии (файл остаётся для старых
+    версий). Имя файла из поля формы не доверяется: берётся текущее
+    из БД. Возвращает текст ошибки или None."""
+    values['photo_path'] = current_photo or ''
+    upload = request.files.get('photo')
+    if upload and upload.filename:
+        stored, error = photos.save_photo(upload)
+        if error:
+            return error
+        values['photo_path'] = stored
+    elif request.form.get('remove_photo') == '1':
+        values['photo_path'] = ''
+    return None
 
 
 def _render_form(values, site=None, is_new=True, status=200):
@@ -141,6 +173,10 @@ def new_site():
     _require_edit()
     if request.method == 'POST':
         values = _form_values()
+        photo_error = _apply_photo(values, '')
+        if photo_error:
+            flash(photo_error, 'danger')
+            return _render_form(values, is_new=True, status=400)
         conn = _db()
         try:
             site_id, _ = library.create_site(
@@ -172,6 +208,10 @@ def edit_site(site_id):
         abort(404)
     if request.method == 'POST':
         values = _form_values()
+        photo_error = _apply_photo(values, site['photo_path'])
+        if photo_error:
+            flash(photo_error, 'danger')
+            return _render_form(values, site=site, is_new=False, status=400)
         try:
             clean = library.clean_version_data(values)
             if all(clean[f] == site[f] for f in library.VERSION_FIELDS):
