@@ -14,6 +14,19 @@
       <i class="bi bi-pencil me-1"></i>Править
     </a>
     {% endif %}
+    <a href="{{ url_for('decks.history', site_id=site.site_id) }}" class="btn btn-outline-secondary btn-sm me-1">
+      <i class="bi bi-clock-history me-1"></i>История версий
+    </a>
+    {% if can_edit %}
+    <form method="post" action="{{ url_for('decks.toggle_active', site_id=site.site_id) }}" class="d-inline me-1"
+          onsubmit="return confirm('{% if site.is_active %}Деактивировать площадку? Она не будет предлагаться при выборе, данные и версии сохранятся.{% else %}Вернуть площадку в библиотеку?{% endif %}');">
+      {% if site.is_active %}
+      <button type="submit" class="btn btn-outline-danger btn-sm"><i class="bi bi-archive me-1"></i>Деактивировать</button>
+      {% else %}
+      <button type="submit" class="btn btn-outline-success btn-sm"><i class="bi bi-arrow-counterclockwise me-1"></i>Вернуть в библиотеку</button>
+      {% endif %}
+    </form>
+    {% endif %}
     <a href="{{ url_for('decks.index') }}" class="btn btn-outline-secondary btn-sm">
       <i class="bi bi-arrow-left me-1"></i>К списку
     </a>
