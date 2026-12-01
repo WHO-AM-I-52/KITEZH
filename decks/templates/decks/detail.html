@@ -85,6 +85,16 @@
   </div>
 
   <div class="col-lg-5">
+    {% if site.photo_path %}
+    <div class="card mb-3">
+      <div class="card-header">Фото</div>
+      <div class="card-body text-center">
+        <a href="{{ url_for('decks.photo', name=site.photo_path) }}" target="_blank" rel="noopener noreferrer">
+          <img src="{{ url_for('decks.photo', name=site.photo_path) }}" alt="Фото площадки" class="img-fluid rounded">
+        </a>
+      </div>
+    </div>
+    {% endif %}
     <div class="card">
       <div class="card-header">Инженерное обеспечение</div>
       <div class="card-body">
