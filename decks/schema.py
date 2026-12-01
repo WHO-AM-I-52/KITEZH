@@ -3,6 +3,14 @@
 # PRAGMA foreign_keys в get_db() выключен (проверено: 0), поэтому каскадное
 # удаление для подборок реализовано триггерами, а не через ON DELETE CASCADE.
 # Площадки и их версии не удаляются, а деактивируются (is_active = 0).
+#
+# Импорт из Инвестиционной карты РФ:
+#   site_slides.source_global_id          — Global ID карточки (уникален);
+#   site_slide_versions.source            — 'manual' (правка человека, по
+#                                           умолчанию) или 'investmap';
+#   site_slide_versions.source_snapshot_id — id снимка API, из которого
+#                                           создана версия.
+# Колонки добавляются в уже существующие таблицы через ALTER TABLE.
 
 import sqlite3
 
@@ -14,7 +22,8 @@ CREATE TABLE IF NOT EXISTS site_slides (
     current_version_id INTEGER,
     is_active          INTEGER NOT NULL DEFAULT 1,
     created_by         INTEGER,
-    created_at         TEXT DEFAULT CURRENT_TIMESTAMP
+    created_at         TEXT DEFAULT CURRENT_TIMESTAMP,
+    source_global_id   INTEGER
 );
 CREATE TABLE IF NOT EXISTS site_slide_versions (
     id                 INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -49,7 +58,9 @@ CREATE TABLE IF NOT EXISTS site_slide_versions (
     source_note        TEXT,
     change_comment     TEXT,
     created_by         INTEGER,
-    created_at         TEXT DEFAULT CURRENT_TIMESTAMP
+    created_at         TEXT DEFAULT CURRENT_TIMESTAMP,
+    source             TEXT NOT NULL DEFAULT 'manual',
+    source_snapshot_id INTEGER
 );
 CREATE UNIQUE INDEX IF NOT EXISTS idx_ssv_site_ver
     ON site_slide_versions(site_id, version_no);
@@ -95,6 +106,13 @@ BEGIN
 END;
 '''
 
+# Колонки, добавленные после первого выпуска схемы: (таблица, колонка, тип).
+_ADDED_COLUMNS = (
+    ('site_slides', 'source_global_id', 'INTEGER'),
+    ('site_slide_versions', 'source', "TEXT NOT NULL DEFAULT 'manual'"),
+    ('site_slide_versions', 'source_snapshot_id', 'INTEGER'),
+)
+
 _DEFAULT_SETTINGS = [
     ('title_heading',  'ИНВЕСТИЦИОННЫЕ ПЛОЩАДКИ'),
     ('title_region',   'НИЖЕГОРОДСКАЯ ОБЛАСТЬ'),
@@ -104,9 +122,22 @@ _DEFAULT_SETTINGS = [
 ]
 
 
+def _add_missing_columns(conn):
+    # CREATE TABLE IF NOT EXISTS не меняет существующие таблицы.
+    for table, column, definition in _ADDED_COLUMNS:
+        existing = {row[1] for row in conn.execute(f'PRAGMA table_info({table})')}
+        if column not in existing:
+            conn.execute(f'ALTER TABLE {table} ADD COLUMN {column} {definition}')
+    # Индекс создаётся после ALTER: на старой таблице колонки ещё нет.
+    conn.execute(
+        'CREATE UNIQUE INDEX IF NOT EXISTS idx_ss_source_gid '
+        'ON site_slides(source_global_id) WHERE source_global_id IS NOT NULL')
+
+
 def ensure_schema(conn):
     # Создаёт таблицы модуля. Соединение закрывает вызывающий код.
     conn.executescript(_SCHEMA)
+    _add_missing_columns(conn)
     conn.executemany(
         'INSERT OR IGNORE INTO deck_settings (key, value) VALUES (?, ?)',
         _DEFAULT_SETTINGS,
