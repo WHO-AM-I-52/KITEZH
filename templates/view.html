@@ -12,7 +12,7 @@
   {% endif %}
 {% endmacro %}
 
-{# ── ШАПКА КАРТОЧКИ ────────────────────────────────── #}
+{# ── ШАПКА КАРТОЧКИ ────────────────────────────────────────────────── #}
 <div class="d-flex align-items-center justify-content-between mb-3 flex-wrap gap-2">
   <div class="d-flex align-items-center gap-2">
     <a href="{{ url_for('requests.index') }}" class="btn btn-sm btn-outline-secondary">
@@ -32,6 +32,10 @@
       <i class="bi bi-clock-history"></i> История
     </a>
     {% endif %}
+    <a href="{{ url_for('decks.request_deck', rid=req.id) }}"
+       class="btn btn-sm btn-outline-primary">
+      <i class="bi bi-collection"></i> Подборка площадок
+    </a>
     <a href="{{ url_for('requests.edit_request', rid=req.id) }}"
        class="btn btn-sm btn-outline-primary">
       <i class="bi bi-pencil"></i> Редактировать
@@ -46,7 +50,7 @@
   </div>
 </div>
 
-{# ── ЦЕПОЧКА СТАТУСОВ (#53) ──────────────────────────── #}
+{# ── ЦЕПОЧКА СТАТУСОВ (#53) ───────────────────────────────────────────────── #}
 {% set status_steps = [
   ('draft',             'Черновик',              'bi-file-earmark'),
   ('registered',        'Зарегистрировано',   'bi-hash'),
@@ -288,7 +292,7 @@
   </div>
 </div>
 
-{# ── БЛОК ДЕЙСТВИЙ ПО СТАТУСУ ────────────────────────── #}
+{# ── БЛОК ДЕЙСТВИЙ ПО СТАТУСУ ──────────────────────────────────────────── #}
 
 {% if req.status == 'draft' and not req.request_number and session.role in ('admin','employee','manager') %}
 <div class="card mb-3 border-warning">
@@ -453,7 +457,7 @@
 </div>
 {% endif %}
 
-{# ── ОБЩИЕ СВЕДЕНИЯ ───────────────────────────────────── #}
+{# ── ОБЩИЕ СВЕДЕНИЯ ─────────────────────────────────────────────────────── #}
 <div class="card mb-3">
   <div class="card-header fw-bold" style="background:var(--surface2,#f0f4f8)">
     <i class="bi bi-info-circle me-1"></i> Общие сведения
@@ -474,7 +478,7 @@
   </div>
 </div>
 
-{# ── СВЕДЕНИЯ О ЗАЯВИТЕЛЕ ───────────────────────────── #}
+{# ── СВЕДЕНИЯ О ЗАЯВИТЕЛЕ ───────────────────────────────────────────────── #}
 <div class="card mb-3">
   <div class="card-header fw-bold" style="background:var(--surface2,#f0f4f8)">
     <i class="bi bi-building me-1"></i> Сведения о заявителе
@@ -512,7 +516,7 @@
   </div>
 </div>
 
-{# ── ПРОЕКТ ─────────────────────────────────────────────────────── #}
+{# ── ПРОЕКТ ────────────────────────────────────────────────────────────────── #}
 <div class="card mb-3">
   <div class="card-header fw-bold" style="background:var(--surface2,#f0f4f8)">
     <i class="bi bi-briefcase me-1"></i> О проекте
@@ -534,7 +538,7 @@
   </div>
 </div>
 
-{# ── ТРЕБОВАНИЯ К ПЛОЩАДКЕ ─────────────────────────────────── #}
+{# ── ТРЕБОВАНИЯ К ПЛОЩАДКЕ ─────────────────────────────────────────────── #}
 <div class="card mb-3">
   <div class="card-header fw-bold" style="background:var(--surface2,#f0f4f8)">
     <i class="bi bi-geo-alt me-1"></i> Требования к площадке
@@ -625,7 +629,7 @@
   </div>
 </div>
 
-{# ── ТРАНСПОРТНАЯ ДОСТУПНОСТЬ ──────────────────────────────────── #}
+{# ── ТРАНСПОРТНАЯ ДОСТУПНОСТЬ ───────────────────────────────────────── #}
 <div class="card mb-3">
   <div class="card-header fw-bold" style="background:var(--surface2,#f0f4f8)">
     <i class="bi bi-truck me-1"></i> Транспортная доступность
@@ -646,7 +650,7 @@
   </div>
 </div>
 
-{# ── МЕСТОПОЛОЖЕНИЕ ──────────────────────────────────────────────────── #}
+{# ── МЕСТОПОЛОЖЕНИЕ ───────────────────────────────────────────────────────── #}
 <div class="card mb-3">
   <div class="card-header fw-bold" style="background:var(--surface2,#f0f4f8)">
     <i class="bi bi-pin-map me-1"></i> Местоположение
@@ -698,7 +702,7 @@
   </div>
 </div>
 
-{# ── ПЕРСОНАЛ ──────────────────────────────────────────────────────────── #}
+{# ── ПЕРСОНАЛ ──────────────────────────────────────────────────────────────────── #}
 <div class="card mb-3">
   <div class="card-header fw-bold" style="background:var(--surface2,#f0f4f8)">
     <i class="bi bi-people me-1"></i> Персонал
@@ -728,7 +732,7 @@
   </div>
 </div>
 
-{# ── ОТВЕТ / ФАЙЛЫ ───────────────────────────────────────────────────────── #}
+{# ── ОТВЕТ / ФАЙЛЫ ─────────────────────────────────────────────────────────────── #}
 <div class="card mb-3">
   <div class="card-header fw-bold" style="background:var(--surface2,#f0f4f8)">
     <i class="bi bi-paperclip me-1"></i> Ответ и файлы
@@ -773,7 +777,7 @@
   </div>
 </div>
 
-{# ── ЗАКРЕПЛЁННАЯ ЗАМЕТКА ────────────────────────────────────────────────── #}
+{# ── ЗАКРЕПЛЁННАЯ ЗАМЕТКА ──────────────────────────────────────────────── #}
 <div class="card mb-3">
   <div class="card-header fw-bold" style="background:var(--surface2,#f0f4f8)">
     <i class="bi bi-pin-angle-fill me-1 text-warning"></i> Заметка
@@ -806,9 +810,9 @@
   </div>
 </div>
 
-{# ══════════════════════════════════════════════════════════════════════════ #}
+{# ═════════════════════════════════════════════════════════════════════════════════════════════════ #}
 {# МОДАЛЬНОЕ ОКНО: «Направить на проверку»                                   #}
-{# ══════════════════════════════════════════════════════════════════════════ #}
+{# ═════════════════════════════════════════════════════════════════════════════════════════ #}
 <div class="modal fade" id="reviewerModal" tabindex="-1"
      aria-labelledby="reviewerModalLabel" aria-hidden="true">
   <div class="modal-dialog modal-dialog-centered modal-lg">
@@ -909,7 +913,7 @@
   </div>
 </div>
 
-{# ── JS ───────────────────────────────────────────────────────────────────── #}
+{# ── JS ────────────────────────────────────────────────────────────────────────────────────── #}
 <script>
 const MAX_REVIEWERS = 5;
 let reviewerCount = 1;
