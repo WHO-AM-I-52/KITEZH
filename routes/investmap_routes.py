@@ -1647,6 +1647,7 @@ def investmap_updates_update_record(record_id: int):
     note = request.form.get("note")
     changes_count_raw = (request.form.get("changes_count") or "").strip()
     user_id = session.get("user_id")
+    db = get_db()
 
     try:
         changes_count = int(changes_count_raw or "0")
@@ -1654,7 +1655,7 @@ def investmap_updates_update_record(record_id: int):
             raise ValueError
 
         update_record_details(
-            get_db(),
+            db,
             record_id=record_id,
             updated_by_user_id=user_id,
             request_letter_number=request_letter_number,
@@ -1663,15 +1664,19 @@ def investmap_updates_update_record(record_id: int):
             note=note,
         )
         update_record_status(
-            get_db(),
+            db,
             record_id=record_id,
             status=status,
             updated_by_user_id=user_id,
         )
+        db.commit()
     except ValueError as error:
+        db.rollback()
         flash(str(error) or "Проверьте данные строки.", "danger")
     else:
         flash("Строка актуализации сохранена.", "success")
+    finally:
+        db.close()
 
     return redirect(
         url_for("investmap.investmap_updates_plan", plan_id=plan_id)
@@ -1714,22 +1719,28 @@ def investmap_updates_upload_document(record_id: int):
     stored_name = f"{uuid.uuid4().hex}_{safe_name}"
     file_path = os.path.join(INVESTMAP_UPDATES_UPLOAD_DIR, stored_name)
 
+    db = get_db()
+
     try:
         uploaded_file.save(file_path)
         add_record_document(
-            get_db(),
+            db,
             record_id=record_id,
             document_type=document_type,
             original_name=original_name,
             stored_name=stored_name,
             uploaded_by_user_id=user_id,
         )
+        db.commit()
     except (OSError, ValueError, sqlite3.IntegrityError) as error:
+        db.rollback()
         if os.path.exists(file_path):
             os.remove(file_path)
         flash(str(error) or "Не удалось загрузить документ.", "danger")
     else:
         flash("Документ загружен.", "success")
+    finally:
+        db.close()
 
     return redirect(
         url_for("investmap.investmap_updates_plan", plan_id=plan_id)
