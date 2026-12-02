@@ -2,23 +2,30 @@
 # decks/deck_routes.py — страница подборки площадок обращения.
 #
 # Маршруты регистрируются на decks_bp (импорт в конце decks/routes.py).
-# Просмотр — всем вошедшим; правка — по decks.deck_access.
+# Просмотр и скачивание презентации — всем вошедшим; правка — по
+# decks.deck_access.
+
+import io
 
 from flask import (
-    abort, flash, redirect, render_template, request, session, url_for,
+    abort, flash, redirect, render_template, request, send_file, session,
+    url_for,
 )
 
 from core.activity_log import log_action
 from core.auth_utils import get_user_perm, login_required
 from decks import deck_service as ds
-from decks import library
+from decks import library, photos
 from decks.deck_access import REQUEST_STATUS_LABELS, deck_access
 from decks.deck_service import DeckError
+from decks.export_name import export_filename
 from decks.labels import OBJECT_KIND_LABELS, SITE_TYPE_LABELS
 from decks.routes import ENGINEERING_TITLES, FILTER_KEYS, _db, decks_bp
 
 CANDIDATES_SHOWN = 50
 TITLE_FIELDS_MAX = 500
+PPTX_MIMETYPE = (
+    'application/vnd.openxmlformats-officedocument.presentationml.presentation')
 
 
 def _access(conn, rid):
@@ -110,6 +117,39 @@ def request_deck(rid):
         object_kind_labels=OBJECT_KIND_LABELS,
         site_type_labels=SITE_TYPE_LABELS,
     )
+
+
+@decks_bp.route('/request/<int:rid>/export.pptx')
+@login_required
+def deck_export(rid):
+    """Скачивание презентации подборки (всем, кто видит подборку)."""
+    conn = _db()
+    _access(conn, rid)
+    deck = ds.get_deck(conn, rid)
+    slides = ds.list_slides(conn, deck['id']) if deck else []
+    if not slides:
+        flash('В подборке нет площадок: презентацию собирать не из чего', 'warning')
+        return _back(rid)
+    req = conn.execute(
+        "SELECT id, request_number FROM requests WHERE id=?",
+        (rid,)).fetchone()
+    try:
+        from decks import pptx_export
+    except ImportError:
+        flash('Не установлена библиотека python-pptx: экспорт недоступен', 'danger')
+        return _back(rid)
+    try:
+        data = pptx_export.build_presentation(
+            deck, slides, ds.get_settings(conn),
+            photo_resolver=photos.photo_abs_path)
+    except pptx_export.PptxExportError as exc:
+        flash(str(exc), 'danger')
+        return _back(rid)
+    log_action(conn, session['user_id'], 'deck_export', rid,
+               'Скачана презентация подборки (площадок: %d)' % len(slides))
+    return send_file(
+        io.BytesIO(data), mimetype=PPTX_MIMETYPE, as_attachment=True,
+        download_name=export_filename(req['request_number'], rid))
 
 
 @decks_bp.route('/request/<int:rid>/title', methods=['POST'])

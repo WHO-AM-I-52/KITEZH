@@ -47,7 +47,14 @@
 </div>
 
 <div class="card mb-3">
-  <div class="card-header">Слайды с площадками: {{ slides|length }}</div>
+  <div class="card-header d-flex justify-content-between align-items-center">
+    <span>Слайды с площадками: {{ slides|length }}</span>
+    {% if slides %}
+    <a href="{{ url_for('decks.deck_export', rid=rid) }}" class="btn btn-sm btn-primary">
+      <i class="bi bi-download me-1"></i>Скачать презентацию
+    </a>
+    {% endif %}
+  </div>
   <div class="card-body">
     {% if slides %}
     <div class="table-responsive">
