@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import logging
 import sqlite3
 from typing import Any
 
@@ -12,6 +13,30 @@ from portal_analysis.portal_checker import calc_portal_score_v2
 from .constants import _ISSUE_LABELS, _SOURCE_LABELS, _STATUS_LABELS
 from .payload import _first_text, _flatten_payload, _payload_value
 from .recommendations import _traffic_light_recommendations
+
+logger = logging.getLogger(__name__)
+
+
+def _calc_diagnostics(
+    payload: Any,
+    conn: sqlite3.Connection,
+    global_id: Any,
+) -> dict[str, Any] | None:
+    """Считает V2-оценку по API-снимку; при ошибке возвращает None."""
+    if not isinstance(payload, dict) or not payload:
+        return None
+
+    try:
+        return calc_portal_score_v2(
+            api_snapshot_to_portal_row(payload),
+            conn,
+        )
+    except Exception:
+        logger.exception(
+            "Не удалось рассчитать V2-оценку по снимку: global_id=%s",
+            global_id,
+        )
+        return None
 
 
 def _read_export_rows(conn: sqlite3.Connection) -> list[dict[str, Any]]:
@@ -32,27 +57,6 @@ def _read_export_rows(conn: sqlite3.Connection) -> list[dict[str, Any]]:
             FROM investmap_rf_card_snapshots AS snapshots
             INNER JOIN latest_snapshot_ids
                 ON latest_snapshot_ids.snapshot_id = snapshots.id
-        ),
-        latest_v2_snapshot_ids AS (
-            SELECT snapshots.site_id, MAX(snapshots.run_id) AS run_id
-            FROM portal_analysis_site_snapshots AS snapshots
-            INNER JOIN portal_analysis_runs AS runs
-                ON runs.id = snapshots.run_id
-            WHERE COALESCE(runs.source_label, '') != 'manual_reanalyze_latest_snapshots'
-            GROUP BY snapshots.site_id
-        ),
-        latest_v2 AS (
-            SELECT
-                snapshots.site_id,
-                snapshots.score_percent,
-                snapshots.analysis_status,
-                runs.created_at AS analyzed_at_utc
-            FROM portal_analysis_site_snapshots AS snapshots
-            INNER JOIN latest_v2_snapshot_ids
-                ON latest_v2_snapshot_ids.site_id = snapshots.site_id
-               AND latest_v2_snapshot_ids.run_id = snapshots.run_id
-            INNER JOIN portal_analysis_runs AS runs
-                ON runs.id = snapshots.run_id
         ),
         assignments AS (
             SELECT
@@ -83,9 +87,6 @@ def _read_export_rows(conn: sqlite3.Connection) -> list[dict[str, Any]]:
             latest.payload_json,
             latest.fetched_at_utc,
             latest.filling_level,
-            latest_v2.score_percent AS v2_score,
-            latest_v2.analysis_status AS v2_analysis_status,
-            latest_v2.analyzed_at_utc AS v2_analyzed_at_utc,
             assignments.municipality_raw,
             assignments.manager_name,
             assignments.assignment_source,
@@ -93,8 +94,6 @@ def _read_export_rows(conn: sqlite3.Connection) -> list[dict[str, Any]]:
             open_issues.issue_type AS open_issue_type,
             open_issues.details AS open_issue_details
         FROM latest_snapshots AS latest
-        LEFT JOIN latest_v2
-            ON latest_v2.site_id = CAST(latest.global_id AS TEXT)
         LEFT JOIN assignments
             ON assignments.global_id = latest.global_id
         LEFT JOIN open_issues
@@ -128,24 +127,20 @@ def _read_export_rows(conn: sqlite3.Connection) -> list[dict[str, Any]]:
             "investment_site_name",
         )
 
-        v2_value = None
-        if row["v2_analysis_status"] == "ok" and row["v2_score"] is not None:
-            v2_value = f"{row['v2_score']}%"
-            if row["v2_analyzed_at_utc"]:
-                v2_value += f" ({row['v2_analyzed_at_utc']})"
-
         issue = _ISSUE_LABELS.get(row["open_issue_type"])
         details = _first_text(row["open_issue_details"])
         if issue and details:
             issue = f"{issue}: {details}"
         elif details:
             issue = details
-        diagnostics = None
-        if payload and row["v2_analysis_status"] == "ok":
-            diagnostics = calc_portal_score_v2(
-                api_snapshot_to_portal_row(payload),
-                conn,
-            )
+
+        diagnostics = _calc_diagnostics(payload, conn, row["global_id"])
+
+        v2_value = None
+        if diagnostics is not None and diagnostics.get("score") is not None:
+            v2_value = f"{diagnostics['score']}%"
+            if row["fetched_at_utc"]:
+                v2_value += f" ({row['fetched_at_utc']})"
 
         green_recommendations, yellow_recommendations, red_recommendations = (
             _traffic_light_recommendations(diagnostics)

@@ -1,8 +1,10 @@
 from __future__ import annotations
 
 import json
+import re
 import sqlite3
 import unittest
+from unittest.mock import patch
 
 from openpyxl import load_workbook
 
@@ -22,20 +24,6 @@ class InvestmapRfMonitorExportTest(unittest.TestCase):
                 payload_json TEXT,
                 fetched_at_utc TEXT,
                 filling_level REAL
-            );
-
-            CREATE TABLE portal_analysis_runs (
-                id INTEGER PRIMARY KEY,
-                created_at TEXT,
-                source_label TEXT
-            );
-
-            CREATE TABLE portal_analysis_site_snapshots (
-                id INTEGER PRIMARY KEY,
-                site_id TEXT,
-                run_id INTEGER,
-                score_percent REAL,
-                analysis_status TEXT
             );
 
             CREATE TABLE investmap_rf_card_manager_assignments (
@@ -65,13 +53,6 @@ class InvestmapRfMonitorExportTest(unittest.TestCase):
                 target_field TEXT,
                 recommended_text TEXT
             );
-            """
-        )
-
-        self.conn.execute(
-            """
-            INSERT INTO portal_analysis_runs (id, created_at)
-            VALUES (1, '2026-08-25T09:00:00Z')
             """
         )
 
@@ -112,14 +93,16 @@ class InvestmapRfMonitorExportTest(unittest.TestCase):
         filling,
         manager,
         issue_type=None,
+        payload_json=None,
     ):
-        payload = json.dumps(
-            {
-                "name": name,
-                "municipality": municipality,
-            },
-            ensure_ascii=False,
-        )
+        if payload_json is None:
+            payload_json = json.dumps(
+                {
+                    "name": name,
+                    "municipality": municipality,
+                },
+                ensure_ascii=False,
+            )
 
         self.conn.execute(
             """
@@ -135,24 +118,10 @@ class InvestmapRfMonitorExportTest(unittest.TestCase):
             (
                 global_id,
                 global_id,
-                payload,
+                payload_json,
                 "2026-08-25T10:00:00Z",
                 filling,
             ),
-        )
-
-        self.conn.execute(
-            """
-            INSERT INTO portal_analysis_site_snapshots (
-                id,
-                site_id,
-                run_id,
-                score_percent,
-                analysis_status
-            )
-            VALUES (?, ?, 1, ?, 'ok')
-            """,
-            (global_id, str(global_id), 80),
         )
 
         if manager is not None:
@@ -184,6 +153,28 @@ class InvestmapRfMonitorExportTest(unittest.TestCase):
                 """,
                 (global_id, global_id, issue_type),
             )
+
+    @staticmethod
+    def _find_row(sheet, global_id):
+        return next(
+            row_number
+            for row_number in range(1, sheet.max_row + 1)
+            if sheet.cell(row=row_number, column=1).value == global_id
+        )
+
+    @classmethod
+    def _find_low_score_row(cls, sheet, global_id):
+        title_row = next(
+            row_number
+            for row_number in range(1, sheet.max_row + 1)
+            if sheet.cell(row=row_number, column=1).value
+            == "Площадки с заполнением ниже 80%"
+        )
+        return next(
+            row_number
+            for row_number in range(title_row + 2, sheet.max_row + 1)
+            if sheet.cell(row=row_number, column=1).value == global_id
+        )
 
     def test_adds_traffic_light_columns_to_low_score_section(self):
         stream = build_monitor_export_xlsx(self.conn)
@@ -231,7 +222,93 @@ class InvestmapRfMonitorExportTest(unittest.TestCase):
             "Преференциальный режим",
             sheet.cell(card_row, column=6).value,
         )
-        
+
+    def test_recommendations_do_not_require_analysis_history(self):
+        tables = {
+            row[0]
+            for row in self.conn.execute(
+                "SELECT name FROM sqlite_master WHERE type = 'table'"
+            ).fetchall()
+        }
+        self.assertNotIn("portal_analysis_runs", tables)
+        self.assertNotIn("portal_analysis_site_snapshots", tables)
+
+        workbook = load_workbook(
+            build_monitor_export_xlsx(self.conn),
+            data_only=True,
+        )
+        sheet = workbook["Лучшие и худшие площадки"]
+        card_row = self._find_low_score_row(sheet, 1002)
+
+        for column in (4, 5, 6):
+            self.assertNotEqual(sheet.cell(card_row, column).value, "—")
+
+    def test_v2_column_uses_snapshot_score_and_date(self):
+        workbook = load_workbook(
+            build_monitor_export_xlsx(self.conn),
+            data_only=True,
+        )
+        technical = workbook["Техническая информация"]
+
+        self.assertEqual(
+            technical.cell(1, 10).value,
+            "V2-оценка и дата снимка",
+        )
+        for row_number in (2, 3, 4):
+            self.assertRegex(
+                technical.cell(row_number, 10).value,
+                r"^\d+% \(2026-08-25T10:00:00Z\)$",
+            )
+
+    def test_invalid_payload_gives_dashes_and_does_not_break_export(self):
+        self._add_card(
+            global_id=1004,
+            name="Площадка 1004",
+            municipality="Муниципалитет 4",
+            filling=50,
+            manager="Петров П.П.",
+            payload_json="{broken",
+        )
+        self.conn.commit()
+
+        workbook = load_workbook(
+            build_monitor_export_xlsx(self.conn),
+            data_only=True,
+        )
+
+        technical = workbook["Техническая информация"]
+        self.assertEqual(
+            technical.cell(self._find_row(technical, 1004), 10).value,
+            "—",
+        )
+
+        ranking = workbook["Лучшие и худшие площадки"]
+        card_row = self._find_low_score_row(ranking, 1004)
+        for column in (4, 5, 6):
+            self.assertEqual(ranking.cell(card_row, column).value, "—")
+
+    def test_scoring_error_for_card_gives_dashes_and_keeps_export(self):
+        with patch(
+            "services.monitor_export.rows.calc_portal_score_v2",
+            side_effect=RuntimeError("scoring failed"),
+        ), self.assertLogs(
+            "services.monitor_export.rows",
+            level="ERROR",
+        ):
+            workbook = load_workbook(
+                build_monitor_export_xlsx(self.conn),
+                data_only=True,
+            )
+
+        technical = workbook["Техническая информация"]
+        for row_number in (2, 3, 4):
+            self.assertEqual(technical.cell(row_number, 10).value, "—")
+
+        ranking = workbook["Лучшие и худшие площадки"]
+        card_row = self._find_low_score_row(ranking, 1002)
+        for column in (4, 5, 6):
+            self.assertEqual(ranking.cell(card_row, column).value, "—")
+
     def test_builds_expected_sheets_and_summary(self):
         stream = build_monitor_export_xlsx(self.conn)
         workbook = load_workbook(stream, data_only=True)
@@ -259,7 +336,7 @@ class InvestmapRfMonitorExportTest(unittest.TestCase):
                 "Открытая проблема",
                 "Дата последнего snapshot",
                 "Средний процент заполнения",
-                "V2-оценка и дата анализа",
+                "V2-оценка и дата снимка",
             ],
         )
         self.assertEqual(technical["A2"].value, 1001)
