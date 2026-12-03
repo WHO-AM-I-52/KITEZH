@@ -10,12 +10,23 @@
             </p>
         </div>
 
-        <a
-            class="btn btn-outline-success"
-            href="{{ url_for('investmap.export_investmap_rf_monitor') }}"
-        >
-            Скачать Excel
-        </a>
+        <div class="d-flex flex-wrap gap-2">
+            {% if session.role == 'admin' or session.perm_can_investmap_rules %}
+            <a
+                class="btn btn-outline-secondary"
+                href="{{ url_for('investmap.investmap_v2_rules') }}"
+            >
+                Правила рекомендаций
+            </a>
+            {% endif %}
+
+            <a
+                class="btn btn-outline-success"
+                href="{{ url_for('investmap.export_investmap_rf_monitor') }}"
+            >
+                Скачать Excel
+            </a>
+        </div>
     </div>
 
     <section class="card shadow-sm mb-4">
