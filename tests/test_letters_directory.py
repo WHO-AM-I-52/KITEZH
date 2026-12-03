@@ -124,26 +124,31 @@ class DirectoryTestBase(unittest.TestCase):
 
 class MigrationTest(DirectoryTestBase):
     def test_fresh_db_has_directory_schema(self):
-        cols = {r[1] for r in self._conn().execute(
-            'PRAGMA table_info(phonebook_employment)').fetchall()}
-        self.assertIn('contact_id', cols)
-        self.assertIn('org_id', cols)
-        self.assertIn('position', cols)
-        self.assertIn('archived', cols)
+        conn = self._conn()
+        try:
+            def cols_of(table):
+                return {r[1] for r in conn.execute(
+                    f'PRAGMA table_info({table})').fetchall()}
 
-        for table in ('phonebook', 'phonebook_orgs'):
-            cols = {r[1] for r in self._conn().execute(
-                f'PRAGMA table_info({table})').fetchall()}
+            cols = cols_of('phonebook_employment')
+            self.assertIn('contact_id', cols)
+            self.assertIn('org_id', cols)
+            self.assertIn('position', cols)
             self.assertIn('archived', cols)
-            self.assertIn('created_by', cols)
-            self.assertIn('created_at', cols)
 
-        letter_cols = {r[1] for r in self._conn().execute(
-            'PRAGMA table_info(letters)').fetchall()}
-        for col in ('org_id', 'contact_id', 'employment_id',
-                    'snapshot_org_name', 'snapshot_full_name',
-                    'snapshot_position', 'snapshot_email', 'snapshot_phone'):
-            self.assertIn(col, letter_cols)
+            for table in ('phonebook', 'phonebook_orgs'):
+                cols = cols_of(table)
+                self.assertIn('archived', cols)
+                self.assertIn('created_by', cols)
+                self.assertIn('created_at', cols)
+
+            letter_cols = cols_of('letters')
+            for col in ('org_id', 'contact_id', 'employment_id',
+                        'snapshot_org_name', 'snapshot_full_name',
+                        'snapshot_position', 'snapshot_email', 'snapshot_phone'):
+                self.assertIn(col, letter_cols)
+        finally:
+            conn.close()
 
     def test_backfill_creates_links_once_and_not_again(self):
         # Старая БД: полная схема предыдущей версии, без нового блока
