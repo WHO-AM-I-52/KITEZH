@@ -64,8 +64,13 @@
             {% endfor %}
           </select>
         </div>
-        {{ text_field('area_ha', 'Площадь, га (числом, для фильтра)', col='col-md-3') }}
-        {{ text_field('area_text', 'Площадь текстом (как на слайде)', col='col-md-3') }}
+        <div class="col-md-6">
+          <label class="form-label small mb-1">Площадь (как на слайде)</label>
+          <input type="hidden" name="area_ha" value="{{ v('area_ha') }}">
+          <input type="text" name="area_text" value="{{ v('area_text') }}" class="form-control form-control-sm"
+                 placeholder="Например: 3,86 Га или 18 633 кв. м">
+          <div class="form-text">Знак «~» перед числом ставится автоматически: «3,86 Га» сохранится как «~ 3,86 Га». Для фильтра по площади указывайте единицу «Га».</div>
+        </div>
         {{ text_field('ownership_form', 'Форма собственности') }}
         {{ text_field('provision_form', 'Форма предоставления') }}
         {{ text_field('land_category', 'Категория земель') }}
