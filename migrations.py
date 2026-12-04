@@ -1,11 +1,18 @@
 # ╔═══════════════════════════════════════════════════════════════╗
-# ║ migrations.py                                                ║
-# ║ Инициализация и миграция БД (вынесено из app.py)             ║
-# ║ +can_view_phonebook, can_view_investmap,                     ║
-# ║  can_export_full, can_import_full, can_investmap_rules       ║
-# ║ feat #95 — form_sections, subjects.sections_config,         ║
-# ║            requests.appeal_text                              ║
-# ╚════════════════════════════════════════════════════════════════╝
+# ║ migrations.py                                                 ║
+# ║ Инициализация и миграция БД (вынесено из app.py)              ║
+# ║                                                               ║
+# ║ Этап 9: хелперы _migrate_* вынесены в пакет db_migrations:    ║
+# ║   core_tables — requests, users, классификаторы, районы,      ║
+# ║                 review_chain, form_sections (feat #95)        ║
+# ║   tasks       — задачи, комментарии, предложения              ║
+# ║   contracts   — договоры                                      ║
+# ║   letters     — журнал писем, phonebook_orgs.inn              ║
+# ║   investmap, investmap_rf — Инвесткарта и мониторинг РФ       ║
+# ║                                                               ║
+# ║ Здесь остаются init_db(), migrate_db(), migrate_districts()   ║
+# ║ и реэкспорт имён _migrate_* для совместимости импортов.       ║
+# ╚═══════════════════════════════════════════════════════════════╝
 
 import sqlite3
 import json
