@@ -6,7 +6,10 @@
 # Каждая правка площадки создаёт новую версию; текущую версию можно выбрать
 # (в том числе откатиться на прежнюю).
 
+import re
 from datetime import datetime, timedelta, timezone
+
+from decks.investmap_mapping import format_number
 
 TEXT_FIELDS = (
     'title', 'address', 'municipality', 'area_text', 'site_type',
@@ -40,6 +43,12 @@ VERSION_FIELDS = (
 
 MSK = timezone(timedelta(hours=3))
 
+# Площадь в гектарах: «~ 3,86 Га», «3.86 га», «1 234,5 гектара».
+# Другие единицы (кв. м) и диапазоны под шаблон не подходят.
+_AREA_HA_RE = re.compile(
+    r'^\s*~?\s*(\d[\d\s]*(?:[.,]\d+)?)\s*(?:га|гектар\w*)\.?\s*$',
+    re.IGNORECASE)
+
 
 class LibraryError(ValueError):
     """Ошибка данных или операции библиотеки; текст показывается пользователю."""
@@ -67,8 +76,43 @@ def _to_int(value, field):
         raise LibraryError(f'Некорректное значение в поле «{field}»')
 
 
+def normalize_area_text(value):
+    """Площадь текстом со знаком «~» перед числом: «3,86 Га» -> «~ 3,86 Га».
+
+    Пустое значение -> None. Текст без цифр остаётся как есть. Повторный
+    вызов результат не меняет.
+    """
+    text = str(value).strip() if value is not None else ''
+    if not text:
+        return None
+    if not any(ch.isdigit() for ch in text):
+        return text
+    return '~ ' + text.lstrip('~ ').strip()
+
+
+def parse_area_ha(text):
+    """Площадь в гектарах из текста («~ 3,86 Га» -> 3.86) или None.
+
+    Площадь в кв. м, диапазоны и нераспознанный текст дают None.
+    """
+    match = _AREA_HA_RE.match(text or '')
+    if not match:
+        return None
+    number = re.sub(r'\s', '', match.group(1)).replace(',', '.')
+    try:
+        value = round(float(number), 4)
+    except ValueError:
+        return None
+    return value if value > 0 else None
+
+
 def clean_version_data(data: dict) -> dict:
-    """Приводит данные формы к значениям колонок; пустые строки -> None."""
+    """Приводит данные формы к значениям колонок; пустые строки -> None.
+
+    Площадь вводится одним полем area_text. Перед числом ставится «~», а
+    area_ha (для фильтра) вычисляется из текста. Если текст пуст, а area_ha
+    передан (старые записи), текст строится из area_ha.
+    """
     out = {}
     for f in VERSION_FIELDS:
         v = data.get(f)
@@ -84,9 +128,15 @@ def clean_version_data(data: dict) -> dict:
             v = (v or 'unknown')
             if v not in ENGINEERING_STATUSES:
                 raise LibraryError('Некорректный статус инженерного обеспечения')
+        elif f == 'area_text':
+            v = normalize_area_text(v)
         else:
             v = (str(v).strip() if v is not None else None) or None
         out[f] = v
+    if out['area_text']:
+        out['area_ha'] = parse_area_ha(out['area_text'])
+    elif out['area_ha'] is not None:
+        out['area_text'] = '~ ' + format_number(out['area_ha'], True) + ' Га'
     if not out['title']:
         raise LibraryError('Укажите название площадки')
     return out
