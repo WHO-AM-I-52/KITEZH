@@ -198,12 +198,19 @@ def list_versions(conn, site_id: int):
 
 def add_version(conn, site_id: int, changes: dict, user_id: int,
                 comment=None, make_current=True) -> int:
-    """Новая версия: данные текущей версии с наложенными changes."""
+    """Новая версия: данные текущей версии с наложенными changes.
+
+    Если в changes есть area_ha, а area_text нет, текст площади
+    перестраивается из нового area_ha (иначе старый текст перебил бы число).
+    """
     site = get_site(conn, site_id)
     if site is None:
         raise LibraryError('Площадка не найдена')
     merged = {f: site[f] for f in VERSION_FIELDS}
-    merged.update({k: v for k, v in changes.items() if k in VERSION_FIELDS})
+    changes = {k: v for k, v in changes.items() if k in VERSION_FIELDS}
+    if 'area_ha' in changes and 'area_text' not in changes:
+        merged['area_text'] = None
+    merged.update(changes)
     clean = clean_version_data(merged)
     next_no = conn.execute(
         "SELECT COALESCE(MAX(version_no), 0) + 1 FROM site_slide_versions "
