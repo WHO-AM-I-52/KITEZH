@@ -52,7 +52,13 @@ class PptxExportError(RuntimeError):
 
 
 def _s(value):
-    return (str(value).strip() if value is not None else '')
+    """Текст без пробелов по краям; переводы строк приводятся к \\n.
+
+    Из textarea приходит \\r\\n; одиночный \\r python-pptx записал бы в XML
+    как _x000D_.
+    """
+    text = str(value).strip() if value is not None else ''
+    return text.replace('\r\n', '\n').replace('\r', '\n')
 
 
 def _one_line(value):
