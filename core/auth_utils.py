@@ -145,7 +145,7 @@ ROLE_PERMISSION_PRESETS = {
         'can_view_all':       1,
         'can_view_investmap': 1,
         'can_view_investmap_dashboard': 0,
-         'can_view_phonebook': 1,
+        'can_view_phonebook': 1,
         'can_investmap_rules': 1,
         'can_refresh_investmap_rf_cards': 0,
         'can_view_investmap_updates': 0,
