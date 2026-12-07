@@ -15,10 +15,17 @@
 #                                           или 'room'; от него зависит шаблон
 #                                           слайда.
 # Колонки добавляются в уже существующие таблицы через ALTER TABLE.
+#
+# Разовая миграция данных (флаг в deck_settings): знак «~» перед числом в
+# площади у старых записей — см. _migrate_area_tilde().
 
+import json
+import logging
 import sqlite3
 
 from db import DB_PATH
+
+log = logging.getLogger(__name__)
 
 _SCHEMA = '''
 CREATE TABLE IF NOT EXISTS site_slides (
@@ -127,6 +134,9 @@ _DEFAULT_SETTINGS = [
     ('contacts_site',  'www.nn-invest.ru'),
 ]
 
+# Ключ в deck_settings: разовая миграция «~» в площади уже выполнена.
+_AREA_TILDE_FLAG = 'migration_area_tilde'
+
 
 def _add_missing_columns(conn):
     # CREATE TABLE IF NOT EXISTS не меняет существующие таблицы.
@@ -150,11 +160,92 @@ def ensure_schema(conn):
     )
 
 
+def _migrate_area_tilde(conn):
+    """Разовое исправление старых записей: «~» перед числом в площади.
+
+    1) site_slide_versions.area_text приводится к виду «~ 3,86 Га»; если текст
+       пуст, а area_ha задан, текст строится из area_ha.
+    2) В правках слайдов (deck_slides.data_json, fields.area_text) значение
+       нормализуется; правка, совпавшая с версией, снимается, is_modified
+       пересчитывается.
+    Выполняется один раз (флаг в deck_settings); повторный вызов ничего не
+    меняет. commit/rollback выполняет вызывающий код. Возвращает число
+    изменённых версий и слайдов.
+    """
+    from decks import library
+    from decks.investmap_mapping import format_number
+
+    flag = conn.execute(
+        'SELECT 1 FROM deck_settings WHERE key=?', (_AREA_TILDE_FLAG,)
+    ).fetchone()
+    if flag is not None:
+        return 0
+
+    changed = 0
+    versions = conn.execute(
+        'SELECT id, area_text, area_ha FROM site_slide_versions').fetchall()
+    for version_id, area_text, area_ha in versions:
+        new_text = library.normalize_area_text(area_text)
+        if new_text is None and area_ha is not None:
+            new_text = '~ ' + format_number(area_ha, True) + ' Га'
+        if new_text != area_text:
+            conn.execute(
+                'UPDATE site_slide_versions SET area_text=? WHERE id=?',
+                (new_text, version_id))
+            changed += 1
+
+    slides = conn.execute(
+        'SELECT s.id, s.data_json, v.area_text FROM deck_slides s '
+        'JOIN site_slide_versions v ON v.id = s.version_id '
+        'WHERE s.data_json IS NOT NULL').fetchall()
+    for slide_id, data_json, base_text in slides:
+        try:
+            data = json.loads(data_json)
+        except ValueError:
+            continue
+        if not isinstance(data, dict):
+            continue
+        fields = data.get('fields')
+        if not isinstance(fields, dict) or 'area_text' not in fields:
+            continue
+        old = fields['area_text']
+        new = library.normalize_area_text(old)
+        if new == base_text:
+            del fields['area_text']
+        elif new != old:
+            fields['area_text'] = new
+        else:
+            continue
+        extra = data.get('extra')
+        if not isinstance(extra, dict):
+            extra = {}
+        dumped = (json.dumps({'fields': fields, 'extra': extra},
+                             ensure_ascii=False)
+                  if fields or extra else None)
+        conn.execute(
+            'UPDATE deck_slides SET data_json=?, is_modified=? WHERE id=?',
+            (dumped, 1 if fields else 0, slide_id))
+        changed += 1
+
+    conn.execute(
+        'INSERT OR REPLACE INTO deck_settings (key, value) VALUES (?, ?)',
+        (_AREA_TILDE_FLAG, str(changed)))
+    return changed
+
+
 def migrate_decks():
     # Для _startup(): собственное соединение, закрывается здесь.
     conn = sqlite3.connect(DB_PATH, timeout=15)
     try:
         ensure_schema(conn)
         conn.commit()
+        try:
+            changed = _migrate_area_tilde(conn)
+            conn.commit()
+            if changed:
+                log.info('decks: «~» в площади добавлен в %s записях', changed)
+        except Exception:
+            conn.rollback()
+            log.exception('decks: миграция «~» в площади не выполнена')
     finally:
         conn.close()
