@@ -17,6 +17,7 @@ from datetime import datetime
 import docx
 from docx.enum.text import WD_ALIGN_PARAGRAPH
 from docx.text.paragraph import Paragraph
+from docx.text.run import Run
 
 from paths import UPLOADS_DIR
 from . import person_names, positions, pricing, service_texts
@@ -118,7 +119,7 @@ def file_abs_path(row) -> str:
 def _day_words(n: int, day_type: str) -> str:
     word = 'рабочих' if day_type == 'work' else 'календарных'
     n_word = {3: 'Три', 5: 'Пять', 7: 'Семь', 10: 'Десяти', 14: 'Четырнадцати',
-              30: 'Тридцати'}.get(n, str(n))
+              30: 'Тридцати', 40: 'сорока'}.get(n, str(n))
     return f"{n} ({n_word}) {word} дней"
 
 
@@ -162,6 +163,16 @@ def _preamble(contract) -> str:
         f"в лице {sign_pos} {sign_name_gen}, действующего на основании "
         f"{sign_basis}, с одной стороны, "
     )
+
+
+def _preamble_bold_name(contract) -> str:
+    """Часть преамбулы жирным: только название организации-заказчика.
+
+    Для ИП и физических лиц жирный шрифт не применяется.
+    """
+    if contract['customer_type'] in ('individual', 'ip'):
+        return ''
+    return (contract['customer_full_name'] or '').strip()
 
 
 def _payment_clause(contract) -> str:
@@ -329,6 +340,30 @@ def _replace_paragraph_text(p, new_text):
         p.add_run(new_text)
 
 
+def _clone_run_after(run, text, bold):
+    """Копия run (шрифт и размер сохраняются) сразу после него."""
+    new_r = copy.deepcopy(run._r)
+    run._r.addnext(new_r)
+    clone = Run(new_r, run._parent)
+    clone.text = text
+    clone.bold = bold
+    return clone
+
+
+def _set_bold_fragment(p, new_text, bold_text):
+    """Текст абзаца в формате первого run; жирным — только bold_text."""
+    _replace_paragraph_text(p, new_text)
+    first = p.runs[0]
+    first.bold = False
+    start = new_text.find(bold_text) if bold_text else -1
+    if start < 0:
+        return
+    end = start + len(bold_text)
+    first.text = new_text[:start]
+    name = _clone_run_after(first, bold_text, True)
+    _clone_run_after(name, new_text[end:], False)
+
+
 def _iter_all_paragraphs(document):
     for p in document.paragraphs:
         yield p
@@ -424,7 +459,11 @@ def generate_contract_docx(conn, contract, services) -> str:
             replaced
         )
         if replaced != text:
-            _replace_paragraph_text(p, replaced)
+            if '{{customer_preamble}}' in text:
+                _set_bold_fragment(
+                    p, replaced, _preamble_bold_name(contract))
+            else:
+                _replace_paragraph_text(p, replaced)
             if '{{customer_details}}' in text:
                 p.alignment = WD_ALIGN_PARAGRAPH.LEFT
 
