@@ -54,6 +54,8 @@ def _clean_field(field, value):
         if value not in library.ENGINEERING_STATUSES:
             raise DeckError('Некорректный статус инженерного обеспечения')
         return value
+    if field == 'area_text':
+        return library.normalize_area_text(value)
     value = _text(value)
     if field == 'title' and not value:
         raise DeckError('Укажите название площадки')
@@ -85,7 +87,7 @@ def _dump(fields: dict, extra: dict):
     return json.dumps({'fields': fields, 'extra': extra}, ensure_ascii=False)
 
 
-# ─── Подборка ───────────────────────────────────────────────────────────────────────────────────────
+# ─── Подборка ───
 
 def build_title_text(req) -> str:
     """Текст титульного слайда: название проекта и заявитель (по образцу)."""
@@ -150,7 +152,7 @@ def get_settings(conn) -> dict:
         "SELECT key, value FROM deck_settings")}
 
 
-# ─── Слайды ──────────────────────────────────────────────────────────────────────────────
+# ─── Слайды ───
 
 def _slide_row(conn, slide_id):
     row = conn.execute(
