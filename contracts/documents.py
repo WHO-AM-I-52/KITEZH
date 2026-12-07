@@ -175,6 +175,33 @@ def _preamble_bold_name(contract) -> str:
     return (contract['customer_full_name'] or '').strip()
 
 
+# Полная организационно-правовая форма -> аббревиатура. Длинные префиксы
+# стоят первыми: «публичное акционерное общество» до «акционерное общество».
+_LEGAL_FORM_ABBR = (
+    ('публичное акционерное общество', 'ПАО'),
+    ('непубличное акционерное общество', 'НАО'),
+    ('закрытое акционерное общество', 'ЗАО'),
+    ('открытое акционерное общество', 'ОАО'),
+    ('акционерное общество', 'АО'),
+    ('общество с ограниченной ответственностью', 'ООО'),
+    ('индивидуальный предприниматель', 'ИП'),
+)
+
+
+def _abbreviate_legal_form(name: str) -> str:
+    """«Общество с ограниченной ответственностью «АИБ»» -> «ООО «АИБ»».
+
+    Заменяется только форма в начале названия (без учёта регистра);
+    если название уже сокращено или форма не распознана, оно остаётся как есть.
+    """
+    text = (name or '').strip()
+    low = text.casefold()
+    for full, abbr in _LEGAL_FORM_ABBR:
+        if low.startswith(full):
+            return f"{abbr} {text[len(full):].lstrip()}".strip()
+    return text
+
+
 def _payment_clause(contract) -> str:
     n = contract['payment_days']
     days = _day_words(n, contract['payment_day_type'] or 'work')
@@ -416,7 +443,9 @@ def generate_contract_docx(conn, contract, services) -> str:
         '{{customer_requisites}}': _requisites_block(contract),
         '{{customer_info}}': _customer_info_block(contract),
         '{{customer_details}}': _customer_details_block(contract),
-        '{{customer_full_name}}': contract['customer_full_name'] or '',
+        '{{customer_full_name}}': _abbreviate_legal_form(
+            contract['customer_full_name'] or ''
+        ),
         '{{customer_short_name}}': (
             contract['customer_short_name']
             or contract['customer_full_name'] or ''
