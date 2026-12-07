@@ -50,8 +50,7 @@
             {{ row('Муниципальное образование', site.municipality) }}
             {{ row('Район', site.district_name) }}
             {{ row('Тип площадки', site_type_labels.get(site.site_type, site.site_type)) }}
-            {% if site.area_ha is not none %}{{ row('Площадь, га', site.area_ha) }}{% endif %}
-            {{ row('Площадь (текстом)', site.area_text) }}
+            {{ row('Площадь', site.area_text) }}
             {{ row('Форма собственности', site.ownership_form) }}
             {{ row('Форма предоставления', site.provision_form) }}
             {{ row('Категория земель', site.land_category) }}
