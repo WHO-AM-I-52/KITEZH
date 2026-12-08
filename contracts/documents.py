@@ -166,13 +166,18 @@ def _preamble(contract) -> str:
 
 
 def _preamble_bold_name(contract) -> str:
-    """Часть преамбулы жирным: только название организации-заказчика.
+    """Часть преамбулы жирным: полное название заказчика вместе
+    с сокращением в скобках: «Общество ... «Ромашка» (ООО «Ромашка»)».
 
-    Для ИП и физических лиц жирный шрифт не применяется.
+    Строка должна точно совпадать с началом текста _preamble() (без strip),
+    иначе фрагмент не будет найден. Для ИП и физических лиц жирный
+    шрифт не применяется.
     """
     if contract['customer_type'] in ('individual', 'ip'):
         return ''
-    return (contract['customer_full_name'] or '').strip()
+    full = contract['customer_full_name'] or ''
+    short = contract['customer_short_name'] or ''
+    return f"{full} ({short})"
 
 
 # Полная организационно-правовая форма -> аббревиатура. Длинные префиксы
