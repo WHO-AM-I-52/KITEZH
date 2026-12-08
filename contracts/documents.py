@@ -119,7 +119,7 @@ def file_abs_path(row) -> str:
 def _day_words(n: int, day_type: str) -> str:
     word = 'рабочих' if day_type == 'work' else 'календарных'
     n_word = {3: 'Три', 5: 'Пять', 7: 'Семь', 10: 'Десяти', 14: 'Четырнадцати',
-              30: 'Тридцати', 40: 'сорока'}.get(n, str(n))
+              30: 'Тридцати', 40: 'Сорока'}.get(n, str(n))
     return f"{n} ({n_word}) {word} дней"
 
 
