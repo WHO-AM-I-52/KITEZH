@@ -1,6 +1,8 @@
 # -*- coding: utf-8 -*-
-"""Тест форматирования преамбулы договора: жирным только название заказчика.
+"""Тест форматирования преамбулы договора.
 
+Жирным выделяется название заказчика вместе с сокращением в скобках:
+«Общество с ограниченной ответственностью «Ромашка» (ООО «Ромашка»)».
 Генерация проверяется на реальном шаблоне: смотрим runs абзаца преамбулы
 в созданном DOCX (то, что реально увидит Word).
 """
@@ -20,6 +22,8 @@ import migrations as migrations_module
 from contracts import documents, repository
 
 FULL_NAME = 'Общество с ограниченной ответственностью «Ромашка»'
+SHORT_NAME = 'ООО «Ромашка»'
+BOLD_TEXT = f'{FULL_NAME} ({SHORT_NAME})'
 
 
 class PreambleBoldTests(unittest.TestCase):
@@ -89,22 +93,20 @@ class PreambleBoldTests(unittest.TestCase):
                 return p
         self.fail('Абзац преамбулы не найден в созданном DOCX')
 
-    def test_only_company_name_is_bold(self):
+    def test_full_and_short_name_are_bold(self):
         p = self._preamble_paragraph()
         bold = ''.join(r.text for r in p.runs if r.bold)
         plain = ''.join(r.text for r in p.runs if not r.bold)
-        self.assertEqual(bold, FULL_NAME)
-        self.assertIn('именуемое в дальнейшем', plain)
+        self.assertEqual(bold, BOLD_TEXT)
+        self.assertTrue(plain.startswith(', именуемое в дальнейшем'))
         self.assertIn('в лице генерального директора', plain)
-        self.assertEqual(p.text, bold + plain.replace('', '', 0)
-                         if False else p.text)
 
     def test_runs_keep_text_order(self):
         p = self._preamble_paragraph()
-        self.assertTrue(p.text.startswith(FULL_NAME))
+        self.assertTrue(p.text.startswith(BOLD_TEXT))
         bold_runs = [r for r in p.runs if r.bold]
         self.assertEqual(len(bold_runs), 1)
-        self.assertEqual(bold_runs[0].text, FULL_NAME)
+        self.assertEqual(bold_runs[0].text, BOLD_TEXT)
 
     def test_ip_preamble_has_no_bold(self):
         self.conn.execute(
