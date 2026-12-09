@@ -1,7 +1,9 @@
 # -*- coding: utf-8 -*-
 # routes/investmap_updates_routes.py — маршруты квартальной актуализации
 # данных Инвесткарты (/investmap/updates...).
-# Перенесено из routes/investmap_routes.py без изменения логики (этап A2).
+# Перенесено из routes/investmap_routes.py (этап A2).
+# Этап B1: сохранение строки принимает необязательный документ
+# и возвращает пользователя к изменённой строке (якорь + категория).
 
 import os
 import sqlite3
@@ -60,6 +62,30 @@ def _can_manage_investmap_updates() -> bool:
     return (
         session.get("role") == "admin"
         or get_user_perm("can_manage_investmap_updates")
+    )
+
+
+def _clean_category_arg(value: str | None) -> str | None:
+    """Допускает только 'all' или числовой ID категории из формы."""
+    value = (value or "").strip()
+    if value == "all" or value.isdigit():
+        return value
+    return None
+
+
+def _plan_redirect(
+    plan_id: int,
+    record_id: int | None = None,
+    category: str | None = None,
+):
+    """Редирект на план; якорь возвращает к изменённой строке."""
+    return redirect(
+        url_for(
+            "investmap.investmap_updates_plan",
+            plan_id=plan_id,
+            category=category,
+            _anchor=f"record-{record_id}" if record_id is not None else None,
+        )
     )
 
 
@@ -148,7 +174,13 @@ def investmap_updates_export_plan(plan_id: int):
 )
 @login_required
 def investmap_updates_update_record(record_id: int):
-    """Сохраняет статус и рабочие данные строки актуализации."""
+    """
+    Сохраняет статус, рабочие данные строки и (необязательно) документ.
+
+    Если в форме выбран файл, поля строки и документ сохраняются
+    одной транзакцией: при ошибке откатываются и поля, и запись
+    о документе, а уже сохранённый файл удаляется.
+    """
     if not _can_manage_investmap_updates():
         abort(403)
 
@@ -163,8 +195,24 @@ def investmap_updates_update_record(record_id: int):
     response_letter_number = request.form.get("response_letter_number")
     note = request.form.get("note")
     changes_count_raw = (request.form.get("changes_count") or "").strip()
+    document_type = (request.form.get("document_type") or "").strip()
+    uploaded_file = request.files.get("document")
+    category = _clean_category_arg(request.form.get("category"))
     user_id = session.get("user_id")
+
+    has_file = uploaded_file is not None and bool(uploaded_file.filename)
+    original_name = ""
+    safe_name = ""
+
+    if has_file:
+        original_name = uploaded_file.filename
+        safe_name = secure_filename(original_name)
+        if not safe_name:
+            flash("Недопустимое имя файла.", "danger")
+            return _plan_redirect(plan_id, record_id, category)
+
     db = get_db()
+    file_path = None
 
     try:
         changes_count = int(changes_count_raw or "0")
@@ -186,18 +234,41 @@ def investmap_updates_update_record(record_id: int):
             status=status,
             updated_by_user_id=user_id,
         )
+
+        if has_file:
+            stored_name = f"{uuid.uuid4().hex}_{safe_name}"
+            file_path = os.path.join(
+                INVESTMAP_UPDATES_UPLOAD_DIR,
+                stored_name,
+            )
+            uploaded_file.save(file_path)
+            add_record_document(
+                db,
+                record_id=record_id,
+                document_type=document_type,
+                original_name=original_name,
+                stored_name=stored_name,
+                uploaded_by_user_id=user_id,
+            )
+
         db.commit()
-    except ValueError as error:
+    except (OSError, ValueError, sqlite3.IntegrityError) as error:
         db.rollback()
+        if file_path and os.path.exists(file_path):
+            os.remove(file_path)
         flash(str(error) or "Проверьте данные строки.", "danger")
     else:
-        flash("Строка актуализации сохранена.", "success")
+        if has_file:
+            flash(
+                "Строка актуализации сохранена, документ загружен.",
+                "success",
+            )
+        else:
+            flash("Строка актуализации сохранена.", "success")
     finally:
         db.close()
 
-    return redirect(
-        url_for("investmap.investmap_updates_plan", plan_id=plan_id)
-    )
+    return _plan_redirect(plan_id, record_id, category)
 
 
 @investmap_bp.route(
