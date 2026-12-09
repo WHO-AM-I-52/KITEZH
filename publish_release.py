@@ -30,7 +30,7 @@ def get_existing_tags(token):
     url = f"https://api.github.com/repos/{REPO_OWNER}/{REPO_NAME}/releases?per_page=100"
     req = urllib.request.Request(url, headers={
         "Authorization": f"Bearer {token}",
-        "User-Agent": "SONAR-Publisher",
+        "User-Agent": "KITEZH-Publisher",
         "Accept": "application/vnd.github+json",
     })
     with urllib.request.urlopen(req, timeout=15) as r:
@@ -49,7 +49,7 @@ def create_release(token, tag, name, body):
     }).encode("utf-8")
     req = urllib.request.Request(url, data=payload, method="POST", headers={
         "Authorization": f"Bearer {token}",
-        "User-Agent":    "SONAR-Publisher",
+        "User-Agent":    "KITEZH-Publisher",
         "Accept":        "application/vnd.github+json",
         "Content-Type":  "application/json",
     })
@@ -80,7 +80,7 @@ def load_releases_from_changelog():
 def main():
     print()
     print(" ================================================")
-    print("  SONAR — Публикация GitHub Releases")
+    print("  KITEZH — Публикация GitHub Releases")
     print(" ================================================")
     print()
 
