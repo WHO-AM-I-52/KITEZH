@@ -13,7 +13,7 @@ import json
 import os
 
 REPO_OWNER = "WHO-AM-I-52"
-REPO_NAME  = "SONAR"
+REPO_NAME  = "KITEZH"
 BRANCH     = "main"
 
 def load_token():
