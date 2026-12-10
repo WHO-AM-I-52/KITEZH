@@ -19,6 +19,7 @@ RECORD_STATUSES = (
     "planned",
     "request_sent",
     "response_received",
+    "sites_updated",
     "overdue",
 )
 
@@ -26,6 +27,7 @@ RECORD_STATUS_LABELS = {
     "planned": "Не направлено",
     "request_sent": "Запрос направлен",
     "response_received": "Получен ответ",
+    "sites_updated": "Площадки обновлены",
     "overdue": "Требуется уточнение",
 }
 
@@ -229,7 +231,12 @@ def list_update_organizations(
 
 
 def list_update_plans(conn: sqlite3.Connection) -> list[sqlite3.Row]:
-    """Возвращает планы с количеством строк и полученных ответов."""
+    """
+    Возвращает планы с количеством строк и полученных ответов.
+
+    В received_count входят строки со статусами
+    response_received и sites_updated.
+    """
     return conn.execute(
         """
         SELECT
@@ -247,7 +254,10 @@ def list_update_plans(conn: sqlite3.Connection) -> list[sqlite3.Row]:
             COUNT(records.id) AS records_count,
             SUM(
                 CASE
-                    WHEN records.status = 'response_received' THEN 1
+                    WHEN records.status IN (
+                        'response_received',
+                        'sites_updated'
+                    ) THEN 1
                     ELSE 0
                 END
             ) AS received_count
@@ -547,6 +557,45 @@ def list_update_records(
         """,
         (plan_run_id,),
     ).fetchall()
+
+
+def resolve_record_status(
+    conn: sqlite3.Connection,
+    record_id: int,
+    requested_status: str,
+    changes_count: int,
+) -> str:
+    """
+    Возвращает итоговый статус строки при сохранении.
+
+    Правило:
+    - changes_count > 0 — всегда sites_updated («Площадки обновлены»),
+      независимо от выбранного статуса;
+    - changes_count = 0, статус в БД уже sites_updated и пользователь
+      не сменил его — возврат в response_received;
+    - иначе сохраняется статус, выбранный пользователем
+      (в том числе вручную выбранный sites_updated).
+
+    Функция только читает БД и ничего не меняет.
+    """
+    if requested_status not in RECORD_STATUSES:
+        allowed = ", ".join(RECORD_STATUSES)
+        raise ValueError(f"Недопустимый статус. Разрешены: {allowed}.")
+
+    if not isinstance(changes_count, int) or changes_count < 0:
+        raise ValueError(
+            "Количество изменений должно быть целым неотрицательным числом."
+        )
+
+    previous_status = _require_record_exists(conn, record_id)["status"]
+
+    if changes_count > 0:
+        return "sites_updated"
+
+    if requested_status == "sites_updated" and previous_status == "sites_updated":
+        return "response_received"
+
+    return requested_status
 
 
 def update_record_status(
