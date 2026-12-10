@@ -141,6 +141,10 @@
                 <span class="badge text-bg-primary">Запрос направлен</span>
                 {% elif record.status == 'response_received' %}
                 <span class="badge text-bg-success">Получен ответ</span>
+                {% elif record.status == 'sites_updated' %}
+                <span class="badge text-bg-success">
+                  <i class="bi bi-check2-all me-1"></i>Площадки обновлены
+                </span>
                 {% elif record.status == 'overdue' %}
                 <span class="badge text-bg-warning">Требуется уточнение</span>
                 {% else %}
@@ -289,6 +293,12 @@
                         {% if record.status == 'response_received' %}selected{% endif %}
                       >
                         Получен ответ
+                      </option>
+                      <option
+                        value="sites_updated"
+                        {% if record.status == 'sites_updated' %}selected{% endif %}
+                      >
+                        Площадки обновлены
                       </option>
                       <option
                         value="overdue"
