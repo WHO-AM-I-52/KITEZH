@@ -94,6 +94,25 @@
           {% endfor %}
         </div>
       </div>
+
+      {% if can_manage_updates %}
+      <div class="px-3 pt-2">
+        {% for category_id, category_records in category_groups %}
+        <button
+          type="button"
+          class="btn btn-sm btn-outline-primary d-none"
+          data-category-request-button="{{ category_id }}"
+          data-bs-toggle="modal"
+          data-bs-target="#categoryRequestModal{{ category_id }}"
+        >
+          <i class="bi bi-send-plus me-1"></i>Общий запрос:
+          {{ category_records[0].category_name }}
+          ({{ category_records|length }})
+        </button>
+        {% endfor %}
+      </div>
+      {% endif %}
+
       <div class="table-responsive">
         <table class="table table-hover align-middle mb-0">
           <thead class="table-light">
@@ -486,6 +505,117 @@
         </div>
       </div>
       {% endfor %}
+
+      {% for category_id, category_records in category_groups %}
+      <div
+        class="modal fade"
+        id="categoryRequestModal{{ category_id }}"
+        tabindex="-1"
+        aria-labelledby="categoryRequestModalLabel{{ category_id }}"
+        aria-hidden="true"
+      >
+        <div class="modal-dialog">
+          <div class="modal-content">
+            <div class="modal-header">
+              <div>
+                <h5
+                  class="modal-title"
+                  id="categoryRequestModalLabel{{ category_id }}"
+                >
+                  Общий запрос
+                </h5>
+                <div class="small text-muted">
+                  {{ category_records[0].category_name }}
+                </div>
+              </div>
+
+              <button
+                type="button"
+                class="btn-close"
+                data-bs-dismiss="modal"
+                aria-label="Закрыть"
+              ></button>
+            </div>
+
+            <form
+              method="post"
+              enctype="multipart/form-data"
+              action="{{ url_for(
+                'investmap.investmap_updates_category_request',
+                plan_id=plan.id,
+                category_id=category_id
+              ) }}"
+              data-category-request-form
+            >
+              <input
+                type="hidden"
+                name="category"
+                value="{{ category_id }}"
+              >
+
+              <div class="modal-body">
+                <div class="alert alert-info small">
+                  Номер и файл будут добавлены во все
+                  <strong>{{ category_records|length }}</strong>
+                  строк(и) категории. Статус «Не направлено» изменится
+                  на «Запрос направлен», остальные статусы не изменятся.
+                  Ранее введённые исходящие номера будут заменены.
+                </div>
+
+                <div class="mb-3">
+                  <label
+                    for="categoryRequestNumber{{ category_id }}"
+                    class="form-label"
+                  >
+                    Исходящий номер запроса
+                  </label>
+                  <input
+                    type="text"
+                    class="form-control"
+                    id="categoryRequestNumber{{ category_id }}"
+                    name="request_letter_number"
+                    maxlength="255"
+                    required
+                  >
+                </div>
+
+                <div class="mb-0">
+                  <label
+                    for="categoryRequestFile{{ category_id }}"
+                    class="form-label"
+                  >
+                    Файл запроса (необязательно)
+                  </label>
+                  <input
+                    type="file"
+                    class="form-control"
+                    id="categoryRequestFile{{ category_id }}"
+                    name="document"
+                  >
+                </div>
+              </div>
+
+              <div class="modal-footer">
+                <button
+                  type="button"
+                  class="btn btn-outline-secondary"
+                  data-bs-dismiss="modal"
+                >
+                  Отмена
+                </button>
+                <button
+                  type="submit"
+                  class="btn btn-primary"
+                  data-category-request-submit
+                >
+                  <i class="bi bi-send-check me-1"></i>Отправить всем
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      </div>
+      {% endfor %}
       {% endif %}
 
       {% else %}
@@ -507,6 +637,12 @@
     const noteRows = document.querySelectorAll(
       "[data-update-note-category]"
     );
+    const requestButtons = document.querySelectorAll(
+      "[data-category-request-button]"
+    );
+    const requestForms = document.querySelectorAll(
+      "[data-category-request-form]"
+    );
 
     if (!tabs.length) {
       return;
@@ -521,6 +657,29 @@
         row.classList.toggle("d-none", !isVisible);
       });
     };
+
+    const setRequestButtons = (categoryId) => {
+      requestButtons.forEach((button) => {
+        const isVisible =
+          button.dataset.categoryRequestButton === categoryId;
+
+        button.classList.toggle("d-none", !isVisible);
+      });
+    };
+
+    setRequestButtons("all");
+
+    requestForms.forEach((form) => {
+      form.addEventListener("submit", () => {
+        const submitButton = form.querySelector(
+          "[data-category-request-submit]"
+        );
+
+        if (submitButton) {
+          submitButton.disabled = true;
+        }
+      });
+    });
 
     tabs.forEach((tab) => {
       tab.addEventListener("click", () => {
@@ -544,6 +703,7 @@
           categoryId,
           "updateNoteCategory"
         );
+        setRequestButtons(categoryId);
       });
     });
   })();
