@@ -3,6 +3,10 @@
 {% block title %}План актуализации Инвесткарты{% endblock %}
 
 {% block content %}
+<style>
+  :root { scroll-behavior: auto !important; }
+  tr[id^="record-"] { scroll-margin-top: calc(var(--topbar-h) + 12px); }
+</style>
 <div class="container-fluid py-3">
 
   <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-4">
