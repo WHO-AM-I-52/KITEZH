@@ -6,8 +6,11 @@
 # и возвращает пользователя к изменённой строке (якорь + категория).
 # Этап E1.2: автоматический статус «Площадки обновлены» (sites_updated)
 # по числу изменений — правило в services.investmap_data_updates_service.
+# Этап E2.2: общий запрос по категории плана (один номер и один
+# файл на все строки категории) — services.investmap_data_updates_bulk.
 
 import os
+import shutil
 import sqlite3
 import uuid
 
@@ -29,6 +32,9 @@ from core.auth_utils import (
 )
 from db import get_db, UPLOADS_DIR
 from routes.investmap_bp import investmap_bp
+from services.investmap_data_updates_bulk import (
+    apply_category_request,
+)
 from services.investmap_data_updates_export import (
     build_update_plan_export_xlsx,
 )
@@ -291,6 +297,105 @@ def investmap_updates_update_record(record_id: int):
         db.close()
 
     return _plan_redirect(plan_id, record_id, category)
+
+
+@investmap_bp.route(
+    "/investmap/updates/plans/<int:plan_id>/categories/<int:category_id>/request",
+    methods=["POST"],
+)
+@login_required
+def investmap_updates_category_request(plan_id: int, category_id: int):
+    """
+    Общий запрос по категории плана: один исходящий номер
+    и (необязательно) один файл для всех строк категории.
+
+    Файл сохраняется один раз и копируется на каждую строку под
+    уникальным именем (stored_name в БД уникален). Все действия
+    выполняются одной транзакцией: при ошибке БД откатывается,
+    а все созданные файлы-копии удаляются.
+    """
+    if not _can_manage_investmap_updates():
+        abort(403)
+
+    request_letter_number = request.form.get("request_letter_number")
+    uploaded_file = request.files.get("document")
+    category = _clean_category_arg(request.form.get("category"))
+    if category is None:
+        category = str(category_id)
+    user_id = session.get("user_id")
+
+    has_file = uploaded_file is not None and bool(uploaded_file.filename)
+    original_name = ""
+    safe_name = ""
+
+    if has_file:
+        original_name = uploaded_file.filename
+        safe_name = secure_filename(original_name)
+        if not safe_name:
+            flash("Недопустимое имя файла.", "danger")
+            return _plan_redirect(plan_id, None, category)
+
+    db = get_db()
+    created_paths = []
+
+    try:
+        if get_update_plan_by_id(db, plan_id) is None:
+            raise ValueError("План актуализации не найден.")
+
+        result = apply_category_request(
+            db,
+            plan_run_id=plan_id,
+            category_id=category_id,
+            request_letter_number=request_letter_number,
+            updated_by_user_id=user_id,
+        )
+
+        if has_file:
+            first_path = None
+            for target_record_id in result["record_ids"]:
+                stored_name = f"{uuid.uuid4().hex}_{safe_name}"
+                file_path = os.path.join(
+                    INVESTMAP_UPDATES_UPLOAD_DIR,
+                    stored_name,
+                )
+                created_paths.append(file_path)
+
+                if first_path is None:
+                    uploaded_file.save(file_path)
+                    first_path = file_path
+                else:
+                    shutil.copyfile(first_path, file_path)
+
+                add_record_document(
+                    db,
+                    record_id=target_record_id,
+                    document_type="request",
+                    original_name=original_name,
+                    stored_name=stored_name,
+                    uploaded_by_user_id=user_id,
+                )
+
+        db.commit()
+    except (OSError, ValueError, RuntimeError, sqlite3.IntegrityError) as error:
+        db.rollback()
+        for path in created_paths:
+            if os.path.exists(path):
+                os.remove(path)
+        flash(str(error) or "Не удалось сохранить общий запрос.", "danger")
+    else:
+        records_count = len(result["record_ids"])
+        message = (
+            f"Общий запрос сохранён для {records_count} строк; "
+            f"статус «{RECORD_STATUS_LABELS['request_sent']}» установлен "
+            f"у {result['status_changed_count']}."
+        )
+        if has_file:
+            message += " Документ добавлен в каждую строку."
+        flash(message, "success")
+    finally:
+        db.close()
+
+    return _plan_redirect(plan_id, None, category)
 
 
 @investmap_bp.route(
