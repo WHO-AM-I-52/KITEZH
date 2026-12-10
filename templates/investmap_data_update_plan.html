@@ -6,6 +6,9 @@
 <style>
   :root { scroll-behavior: auto !important; }
   tr[id^="record-"] { scroll-margin-top: calc(var(--topbar-h) + 12px); }
+  th[data-sort-key] { cursor: pointer; user-select: none; white-space: nowrap; }
+  th[data-sort-key]:hover { background: rgba(0, 0, 0, .04); }
+  .sort-indicator { display: inline-block; min-width: 1em; font-size: 10px; opacity: .75; }
 </style>
 <div class="container-fluid py-3">
 
@@ -71,6 +74,7 @@
       {% endfor %}
       {% set requested_category = (request.args.get('category') or '')|trim %}
       {% set active_category = requested_category if requested_category in known_category_ids else 'all' %}
+      {% set status_order = {'planned': 0, 'request_sent': 1, 'overdue': 2, 'response_received': 3, 'sites_updated': 4} %}
 
       <div class="px-3 pt-3">
         <div
@@ -124,18 +128,18 @@
       {% endif %}
 
       <div class="table-responsive">
-        <table class="table table-hover align-middle mb-0">
+        <table class="table table-hover align-middle mb-0" data-sortable-table>
           <thead class="table-light">
             <tr>
-              <th class="ps-3">Категория</th>
-              <th>Получатель</th>
-              <th>Тип</th>
-              <th>Статус</th>
-              <th>Исх. №</th>
-              <th>Вх. №</th>
-              <th class="text-center">Изменений</th>
-              <th class="text-center">Файлы</th>
-              <th>Обновил</th>
+              <th class="ps-3" data-sort-key="category" data-sort-kind="text" tabindex="0" aria-sort="none">Категория <span class="sort-indicator"></span></th>
+              <th data-sort-key="recipient" data-sort-kind="text" tabindex="0" aria-sort="none">Получатель <span class="sort-indicator"></span></th>
+              <th data-sort-key="type" data-sort-kind="text" tabindex="0" aria-sort="none">Тип <span class="sort-indicator"></span></th>
+              <th data-sort-key="status" data-sort-kind="number" tabindex="0" aria-sort="none">Статус <span class="sort-indicator"></span></th>
+              <th data-sort-key="request" data-sort-kind="text" tabindex="0" aria-sort="none">Исх. № <span class="sort-indicator"></span></th>
+              <th data-sort-key="response" data-sort-kind="text" tabindex="0" aria-sort="none">Вх. № <span class="sort-indicator"></span></th>
+              <th class="text-center" data-sort-key="changes" data-sort-kind="number" tabindex="0" aria-sort="none">Изменений <span class="sort-indicator"></span></th>
+              <th class="text-center" data-sort-key="files" data-sort-kind="number" tabindex="0" aria-sort="none">Файлы <span class="sort-indicator"></span></th>
+              <th data-sort-key="updated" data-sort-kind="text" tabindex="0" aria-sort="none">Обновил <span class="sort-indicator"></span></th>
               {% if can_manage_updates %}
               <th class="text-end pe-3">Действия</th>
               {% endif %}
@@ -149,6 +153,15 @@
               id="record-{{ record.id }}"
               class="{% if row_hidden %}d-none{% endif %}"
               data-update-record-category="{{ record.category_id }}"
+              data-sort-category="{{ record.category_name }}"
+              data-sort-recipient="{{ record.source_name_snapshot }}"
+              data-sort-type="{{ 'Район' if record.source_type == 'district' else 'Организация' }}"
+              data-sort-status="{{ status_order.get(record.status, 9) }}"
+              data-sort-request="{{ record.request_letter_number or '' }}"
+              data-sort-response="{{ record.response_letter_number or '' }}"
+              data-sort-changes="{{ record.changes_count or 0 }}"
+              data-sort-files="{{ (record.request_documents_count or 0) + (record.response_documents_count or 0) + (record.other_documents_count or 0) }}"
+              data-sort-updated="{{ record.updated_at or '' }}"
             >
               <td class="ps-3">
                 <div class="fw-semibold">{{ record.category_name }}</div>
@@ -730,6 +743,127 @@
 
         applyCategory(categoryId);
         rememberCategory(categoryId);
+      });
+    });
+  })();
+</script>
+<script>
+  (() => {
+    const table = document.querySelector("[data-sortable-table]");
+
+    if (!table) {
+      return;
+    }
+
+    const tbody = table.querySelector("tbody");
+    const headers = table.querySelectorAll("th[data-sort-key]");
+    const collator = new Intl.Collator("ru", {
+      numeric: true,
+      sensitivity: "base",
+    });
+    const groups = [];
+    let currentGroup = null;
+
+    Array.from(tbody.children).forEach((row) => {
+      if (row.hasAttribute("data-update-record-category")) {
+        currentGroup = {
+          index: groups.length,
+          main: row,
+          rows: [row],
+        };
+        groups.push(currentGroup);
+      } else if (currentGroup) {
+        currentGroup.rows.push(row);
+      }
+    });
+
+    let sortKey = null;
+    let sortKind = "text";
+    let sortDirection = 0;
+
+    const datasetName = (key) =>
+      "sort" + key.charAt(0).toUpperCase() + key.slice(1);
+
+    const compareGroups = (a, b) => {
+      const name = datasetName(sortKey);
+      const aValue = a.main.dataset[name] || "";
+      const bValue = b.main.dataset[name] || "";
+
+      if (aValue === "" && bValue === "") {
+        return a.index - b.index;
+      }
+      if (aValue === "") {
+        return 1;
+      }
+      if (bValue === "") {
+        return -1;
+      }
+
+      const result =
+        sortKind === "number"
+          ? Number(aValue) - Number(bValue)
+          : collator.compare(aValue, bValue);
+
+      return result !== 0 ? result * sortDirection : a.index - b.index;
+    };
+
+    const render = () => {
+      const ordered = groups.slice();
+
+      if (sortDirection === 0) {
+        ordered.sort((a, b) => a.index - b.index);
+      } else {
+        ordered.sort(compareGroups);
+      }
+
+      ordered.forEach((group) => {
+        group.rows.forEach((row) => tbody.appendChild(row));
+      });
+
+      headers.forEach((header) => {
+        const isActive =
+          sortDirection !== 0 && header.dataset.sortKey === sortKey;
+        const indicator = header.querySelector(".sort-indicator");
+
+        if (indicator) {
+          indicator.textContent = isActive
+            ? (sortDirection === 1 ? "\u25B2" : "\u25BC")
+            : "";
+        }
+
+        header.setAttribute(
+          "aria-sort",
+          isActive
+            ? (sortDirection === 1 ? "ascending" : "descending")
+            : "none"
+        );
+      });
+    };
+
+    const toggleSort = (header) => {
+      const key = header.dataset.sortKey;
+
+      if (sortKey !== key) {
+        sortKey = key;
+        sortKind = header.dataset.sortKind || "text";
+        sortDirection = 1;
+      } else if (sortDirection === 1) {
+        sortDirection = -1;
+      } else {
+        sortKey = null;
+        sortDirection = 0;
+      }
+
+      render();
+    };
+
+    headers.forEach((header) => {
+      header.addEventListener("click", () => toggleSort(header));
+      header.addEventListener("keydown", (event) => {
+        if (event.key === "Enter" || event.key === " ") {
+          event.preventDefault();
+          toggleSort(header);
+        }
       });
     });
   })();
