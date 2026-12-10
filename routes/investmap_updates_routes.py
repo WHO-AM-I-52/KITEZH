@@ -8,6 +8,8 @@
 # по числу изменений — правило в services.investmap_data_updates_service.
 # Этап E2.2: общий запрос по категории плана (один номер и один
 # файл на все строки категории) — services.investmap_data_updates_bulk.
+# R1/R2: записывающие маршруты перехватывают sqlite3.Error (в том числе
+# «database is locked» при commit) и RuntimeError: откат БД и удаление файлов.
 
 import os
 import shutil
@@ -273,7 +275,7 @@ def investmap_updates_update_record(record_id: int):
             )
 
         db.commit()
-    except (OSError, ValueError, sqlite3.IntegrityError) as error:
+    except (OSError, ValueError, RuntimeError, sqlite3.Error) as error:
         db.rollback()
         if file_path and os.path.exists(file_path):
             os.remove(file_path)
@@ -376,7 +378,7 @@ def investmap_updates_category_request(plan_id: int, category_id: int):
                 )
 
         db.commit()
-    except (OSError, ValueError, RuntimeError, sqlite3.IntegrityError) as error:
+    except (OSError, ValueError, RuntimeError, sqlite3.Error) as error:
         db.rollback()
         for path in created_paths:
             if os.path.exists(path):
@@ -448,7 +450,7 @@ def investmap_updates_upload_document(record_id: int):
             uploaded_by_user_id=user_id,
         )
         db.commit()
-    except (OSError, ValueError, sqlite3.IntegrityError) as error:
+    except (OSError, ValueError, RuntimeError, sqlite3.Error) as error:
         db.rollback()
         if os.path.exists(file_path):
             os.remove(file_path)
