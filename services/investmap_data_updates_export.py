@@ -16,6 +16,7 @@ _STATUS_LABELS = {
     "planned": "Не направлено",
     "request_sent": "Запрос направлен",
     "response_received": "Получен ответ",
+    "sites_updated": "Площадки обновлены",
     "overdue": "Требуется уточнение",
 }
 
@@ -70,6 +71,7 @@ _SUMMARY_HEADERS = [
     "Не направлено",
     "Запрос направлен",
     "Получен ответ",
+    "Площадки обновлены",
     "Требуется уточнение",
     "Строк с изменениями",
     "Всего изменений",
@@ -296,7 +298,10 @@ def _append_summary_sheet(
             )
 
         records_count = len(category_records)
-        received_count = status_counts["response_received"]
+        received_count = (
+            status_counts["response_received"]
+            + status_counts["sites_updated"]
+        )
         readiness_percent = (
             received_count / records_count
             if records_count
@@ -310,6 +315,7 @@ def _append_summary_sheet(
                 status_counts["planned"],
                 status_counts["request_sent"],
                 status_counts["response_received"],
+                status_counts["sites_updated"],
                 status_counts["overdue"],
                 changes_records_count,
                 changes_total,
@@ -329,8 +335,12 @@ def _append_summary_sheet(
         total_response_documents += response_documents_total
         total_other_documents += other_documents_total
 
+    total_received_count = (
+        total_statuses["response_received"]
+        + total_statuses["sites_updated"]
+    )
     total_readiness_percent = (
-        total_statuses["response_received"] / total_rows
+        total_received_count / total_rows
         if total_rows
         else 0
     )
@@ -343,6 +353,7 @@ def _append_summary_sheet(
             total_statuses["planned"],
             total_statuses["request_sent"],
             total_statuses["response_received"],
+            total_statuses["sites_updated"],
             total_statuses["overdue"],
             total_changed_records,
             total_changes,
@@ -357,7 +368,7 @@ def _append_summary_sheet(
         cell.fill = _TOTAL_FILL
         cell.font = _BOLD_FONT
 
-    for cell in sheet["L"][4:]:
+    for cell in sheet["M"][4:]:
         cell.number_format = "0.0%"
 
     sheet.auto_filter.ref = (
@@ -365,7 +376,7 @@ def _append_summary_sheet(
     )
     _apply_widths(
         sheet,
-        [34, 15, 17, 18, 17, 23, 20, 18, 13, 13, 18, 16],
+        [34, 15, 17, 18, 17, 20, 23, 20, 18, 13, 13, 18, 16],
     )
 
 
@@ -458,7 +469,8 @@ def build_update_plan_export_xlsx(
     Формирует read-only XLSX-итоги квартального плана актуализации.
 
     Создаёт листы:
-    - Сводка;
+    - Сводка («Готовность, %» считает строки со статусами
+      «Получен ответ» и «Площадки обновлены»);
     - Все изменения (только changes_count > 0);
     - по одному листу на категорию;
     - Без изменений (changes_count = 0).
