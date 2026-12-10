@@ -4,6 +4,8 @@
 # Перенесено из routes/investmap_routes.py (этап A2).
 # Этап B1: сохранение строки принимает необязательный документ
 # и возвращает пользователя к изменённой строке (якорь + категория).
+# Этап E1.2: автоматический статус «Площадки обновлены» (sites_updated)
+# по числу изменений — правило в services.investmap_data_updates_service.
 
 import os
 import sqlite3
@@ -31,10 +33,12 @@ from services.investmap_data_updates_export import (
     build_update_plan_export_xlsx,
 )
 from services.investmap_data_updates_service import (
+    RECORD_STATUS_LABELS,
     create_or_get_update_plan,
     get_update_plan_by_id,
     list_update_plans,
     list_update_records,
+    resolve_record_status,
     update_record_details,
     update_record_status,
     add_record_document,
@@ -180,6 +184,10 @@ def investmap_updates_update_record(record_id: int):
     Если в форме выбран файл, поля строки и документ сохраняются
     одной транзакцией: при ошибке откатываются и поля, и запись
     о документе, а уже сохранённый файл удаляется.
+
+    Итоговый статус определяет resolve_record_status: при
+    changes_count > 0 это sites_updated, при нуле неизменённый
+    sites_updated возвращается в response_received.
     """
     if not _can_manage_investmap_updates():
         abort(403)
@@ -213,6 +221,7 @@ def investmap_updates_update_record(record_id: int):
 
     db = get_db()
     file_path = None
+    final_status = status
 
     try:
         changes_count = int(changes_count_raw or "0")
@@ -228,10 +237,16 @@ def investmap_updates_update_record(record_id: int):
             changes_count=changes_count,
             note=note,
         )
+        final_status = resolve_record_status(
+            db,
+            record_id=record_id,
+            requested_status=status,
+            changes_count=changes_count,
+        )
         update_record_status(
             db,
             record_id=record_id,
-            status=status,
+            status=final_status,
             updated_by_user_id=user_id,
         )
 
@@ -265,6 +280,13 @@ def investmap_updates_update_record(record_id: int):
             )
         else:
             flash("Строка актуализации сохранена.", "success")
+
+        if final_status != status:
+            flash(
+                "Статус автоматически изменён на «"
+                f"{RECORD_STATUS_LABELS.get(final_status, final_status)}».",
+                "info",
+            )
     finally:
         db.close()
 
