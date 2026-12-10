@@ -643,6 +643,9 @@
     const requestForms = document.querySelectorAll(
       "[data-category-request-form]"
     );
+    const categoryInputs = document.querySelectorAll(
+      "[data-update-category-input]"
+    );
 
     if (!tabs.length) {
       return;
@@ -667,7 +670,40 @@
       });
     };
 
-    setRequestButtons("all");
+    const isKnownCategory = (categoryId) =>
+      Array.from(tabs).some(
+        (tab) => tab.dataset.updateCategoryFilter === categoryId
+      );
+
+    const applyCategory = (categoryId) => {
+      tabs.forEach((item) => {
+        const isActive = item.dataset.updateCategoryFilter === categoryId;
+
+        item.classList.toggle("active", isActive);
+        item.setAttribute("aria-selected", isActive ? "true" : "false");
+      });
+
+      setVisible(recordRows, categoryId, "updateRecordCategory");
+      setVisible(noteRows, categoryId, "updateNoteCategory");
+      setRequestButtons(categoryId);
+
+      categoryInputs.forEach((input) => {
+        input.value = categoryId;
+      });
+    };
+
+    const rememberCategory = (categoryId) => {
+      const url = new URL(window.location.href);
+
+      if (categoryId === "all") {
+        url.searchParams.delete("category");
+      } else {
+        url.searchParams.set("category", categoryId);
+      }
+
+      url.hash = "";
+      window.history.replaceState(null, "", url);
+    };
 
     requestForms.forEach((form) => {
       form.addEventListener("submit", () => {
@@ -685,27 +721,30 @@
       tab.addEventListener("click", () => {
         const categoryId = tab.dataset.updateCategoryFilter;
 
-        tabs.forEach((item) => {
-          item.classList.toggle("active", item === tab);
-          item.setAttribute(
-            "aria-selected",
-            item === tab ? "true" : "false"
-          );
-        });
-
-        setVisible(
-          recordRows,
-          categoryId,
-          "updateRecordCategory"
-        );
-        setVisible(
-          noteRows,
-          categoryId,
-          "updateNoteCategory"
-        );
-        setRequestButtons(categoryId);
+        applyCategory(categoryId);
+        rememberCategory(categoryId);
       });
     });
+
+    const requestedCategory = new URLSearchParams(
+      window.location.search
+    ).get("category");
+
+    applyCategory(
+      requestedCategory && isKnownCategory(requestedCategory)
+        ? requestedCategory
+        : "all"
+    );
+
+    if (window.location.hash) {
+      const targetRow = document.getElementById(
+        decodeURIComponent(window.location.hash.slice(1))
+      );
+
+      if (targetRow) {
+        targetRow.scrollIntoView({ block: "center" });
+      }
+    }
   })();
 </script>
 {% endblock %}
