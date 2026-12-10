@@ -61,6 +61,12 @@
     <div class="card-body p-0">
       {% if records %}
       {% set category_groups = records|groupby('category_id') %}
+      {% set known_category_ids = [] %}
+      {% for category_id, category_records in category_groups %}
+      {% set _ = known_category_ids.append(category_id|string) %}
+      {% endfor %}
+      {% set requested_category = (request.args.get('category') or '')|trim %}
+      {% set active_category = requested_category if requested_category in known_category_ids else 'all' %}
 
       <div class="px-3 pt-3">
         <div
@@ -71,7 +77,7 @@
         >
           <button
             type="button"
-            class="nav-link active"
+            class="nav-link{% if active_category == 'all' %} active{% endif %}"
             data-update-category-filter="all"
           >
             <i class="bi bi-collection me-1"></i>Все
@@ -82,7 +88,7 @@
           {% set category = category_records[0] %}
           <button
             type="button"
-            class="nav-link"
+            class="nav-link{% if active_category == category_id|string %} active{% endif %}"
             data-update-category-filter="{{ category_id }}"
           >
             <i class="bi bi-folder2-open me-1"></i>
@@ -100,7 +106,7 @@
         {% for category_id, category_records in category_groups %}
         <button
           type="button"
-          class="btn btn-sm btn-outline-primary d-none"
+          class="btn btn-sm btn-outline-primary{% if active_category != category_id|string %} d-none{% endif %}"
           data-category-request-button="{{ category_id }}"
           data-bs-toggle="modal"
           data-bs-target="#categoryRequestModal{{ category_id }}"
@@ -134,8 +140,10 @@
 
           <tbody>
             {% for record in records %}
+            {% set row_hidden = active_category != 'all' and record.category_id|string != active_category %}
             <tr
               id="record-{{ record.id }}"
+              class="{% if row_hidden %}d-none{% endif %}"
               data-update-record-category="{{ record.category_id }}"
             >
               <td class="ps-3">
@@ -213,7 +221,7 @@
 
             {% if record.note %}
             <tr
-              class="table-light"
+              class="table-light{% if row_hidden %} d-none{% endif %}"
               data-update-note-category="{{ record.category_id }}"
             >
               <td></td>
@@ -276,7 +284,7 @@
               <input
                 type="hidden"
                 name="category"
-                value="all"
+                value="{{ active_category }}"
                 data-update-category-input
               >
 
@@ -670,11 +678,6 @@
       });
     };
 
-    const isKnownCategory = (categoryId) =>
-      Array.from(tabs).some(
-        (tab) => tab.dataset.updateCategoryFilter === categoryId
-      );
-
     const applyCategory = (categoryId) => {
       tabs.forEach((item) => {
         const isActive = item.dataset.updateCategoryFilter === categoryId;
@@ -725,26 +728,6 @@
         rememberCategory(categoryId);
       });
     });
-
-    const requestedCategory = new URLSearchParams(
-      window.location.search
-    ).get("category");
-
-    applyCategory(
-      requestedCategory && isKnownCategory(requestedCategory)
-        ? requestedCategory
-        : "all"
-    );
-
-    if (window.location.hash) {
-      const targetRow = document.getElementById(
-        decodeURIComponent(window.location.hash.slice(1))
-      );
-
-      if (targetRow) {
-        targetRow.scrollIntoView({ block: "center", behavior: "instant" });
-      }
-    }
   })();
 </script>
 {% endblock %}
