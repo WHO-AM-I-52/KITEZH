@@ -13,7 +13,9 @@
 #   * карточка снята с мониторинга (в т.ч. по 404) -> площадка деактивируется;
 #   * если площадку правил человек (есть версия source='manual'), данные API
 #     её не меняют, расхождение только учитывается в отчёте;
-#   * деактивированную в библиотеке площадку автоматически не возвращаем.
+#   * деактивированную в библиотеке площадку автоматически не возвращаем;
+#   * ссылка «i» (info_url) строится по Global ID при создании площадки;
+#     при обновлении версии её не трогаем (человек мог её исправить).
 
 import json
 
@@ -24,11 +26,25 @@ SOURCE = 'investmap'
 COMMENT_CREATE = 'Импорт из Инвестиционной карты РФ'
 COMMENT_UPDATE = 'Обновление из Инвестиционной карты РФ'
 
-# Поля, которые API не заполняет: при обновлении версии их не трогаем.
+# Карточка площадки на портале invest.gov.ru (значок «i» на слайде).
+CARD_URL = ('https://invest.gov.ru/investment-platforms/{}'
+            '?type=investment-platform-other&details=1')
+
+# Поля, которые при обновлении версии не трогаем: API их не заполняет;
+# info_url строится по Global ID один раз, при создании площадки.
 NOT_IMPORTED = ('district_id', 'info_url', 'photo_path',
                 'functional_zoning', 'territorial_zone', 'zouit')
 IMPORTED_FIELDS = tuple(
     f for f in library.VERSION_FIELDS if f not in NOT_IMPORTED)
+
+
+def card_url(global_id):
+    """Ссылка на карточку по Global ID или None, если id некорректен."""
+    try:
+        number = int(str(global_id).strip())
+    except (TypeError, ValueError):
+        return None
+    return CARD_URL.format(number) if number > 0 else None
 
 
 def _blank(value):
@@ -121,6 +137,7 @@ def _sync_card(conn, card, site, user_id, report):
         json.loads(card['payload_json']), card['fetched_at'])
 
     if site is None:
+        data['info_url'] = card_url(global_id)
         site_id, version_id = library.create_site(
             conn, data, user_id, COMMENT_CREATE)
         conn.execute(

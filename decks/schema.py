@@ -16,8 +16,11 @@
 #                                           слайда.
 # Колонки добавляются в уже существующие таблицы через ALTER TABLE.
 #
-# Разовая миграция данных (флаг в deck_settings): знак «~» перед числом в
-# площади у старых записей — см. _migrate_area_tilde().
+# Разовые миграции данных (флаги в deck_settings):
+#   * знак «~» перед числом в площади у старых записей — см.
+#     _migrate_area_tilde();
+#   * ссылка «i» (info_url) у площадок из Инвесткарты РФ — см.
+#     _migrate_investmap_info_url().
 
 import json
 import logging
@@ -136,6 +139,8 @@ _DEFAULT_SETTINGS = [
 
 # Ключ в deck_settings: разовая миграция «~» в площади уже выполнена.
 _AREA_TILDE_FLAG = 'migration_area_tilde'
+# Ключ в deck_settings: разовая миграция ссылки «i» уже выполнена.
+_INFO_URL_FLAG = 'migration_investmap_info_url'
 
 
 def _add_missing_columns(conn):
@@ -233,6 +238,44 @@ def _migrate_area_tilde(conn):
     return changed
 
 
+def _migrate_investmap_info_url(conn):
+    """Разовое заполнение ссылки «i» у площадок из Инвесткарты РФ.
+
+    У каждой площадки с source_global_id во всех версиях с пустой info_url
+    ставится ссылка на карточку по Global ID. Заполненные ссылки не
+    меняются, площадки без source_global_id не затрагиваются, новые версии
+    не создаются. Выполняется один раз (флаг в deck_settings); повторный
+    вызов ничего не меняет. commit/rollback выполняет вызывающий код.
+    Возвращает число изменённых версий.
+    """
+    from decks.investmap_import import card_url
+
+    flag = conn.execute(
+        'SELECT 1 FROM deck_settings WHERE key=?', (_INFO_URL_FLAG,)
+    ).fetchone()
+    if flag is not None:
+        return 0
+
+    changed = 0
+    sites = conn.execute(
+        'SELECT id, source_global_id FROM site_slides '
+        'WHERE source_global_id IS NOT NULL').fetchall()
+    for site_id, global_id in sites:
+        url = card_url(global_id)
+        if url is None:
+            continue
+        cur = conn.execute(
+            'UPDATE site_slide_versions SET info_url=? WHERE site_id=? '
+            "AND (info_url IS NULL OR TRIM(info_url) = '')",
+            (url, site_id))
+        changed += cur.rowcount
+
+    conn.execute(
+        'INSERT OR REPLACE INTO deck_settings (key, value) VALUES (?, ?)',
+        (_INFO_URL_FLAG, str(changed)))
+    return changed
+
+
 def migrate_decks():
     # Для _startup(): собственное соединение, закрывается здесь.
     conn = sqlite3.connect(DB_PATH, timeout=15)
@@ -247,5 +290,14 @@ def migrate_decks():
         except Exception:
             conn.rollback()
             log.exception('decks: миграция «~» в площади не выполнена')
+        try:
+            changed = _migrate_investmap_info_url(conn)
+            conn.commit()
+            if changed:
+                log.info('decks: ссылка «i» добавлена в %s версиях площадок',
+                         changed)
+        except Exception:
+            conn.rollback()
+            log.exception('decks: миграция ссылки «i» не выполнена')
     finally:
         conn.close()
