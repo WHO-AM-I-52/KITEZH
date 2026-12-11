@@ -10,6 +10,8 @@
 # файл на все строки категории) — services.investmap_data_updates_bulk.
 # R1/R2: записывающие маршруты перехватывают sqlite3.Error (в том числе
 # «database is locked» при commit) и RuntimeError: откат БД и удаление файлов.
+# R5: активная категория и порядок статусов для сортировки
+# считаются здесь и передаются в шаблон, а не вычисляются в Jinja.
 
 import os
 import shutil
@@ -59,6 +61,15 @@ INVESTMAP_UPDATES_UPLOAD_DIR = os.path.join(
 )
 os.makedirs(INVESTMAP_UPDATES_UPLOAD_DIR, exist_ok=True)
 
+# Порядок статусов по workflow для сортировки таблицы плана.
+RECORD_STATUS_SORT_ORDER = {
+    "planned": 0,
+    "request_sent": 1,
+    "overdue": 2,
+    "response_received": 3,
+    "sites_updated": 4,
+}
+
 
 def _can_view_investmap_updates() -> bool:
     """Проверяет доступ к просмотру актуализации Инвесткарты."""
@@ -83,6 +94,13 @@ def _clean_category_arg(value: str | None) -> str | None:
     if value == "all" or value.isdigit():
         return value
     return None
+
+
+def _resolve_active_category(records, requested: str | None) -> str:
+    """Возвращает ID активной категории или 'all', если категории нет в плане."""
+    known_ids = {str(record["category_id"]) for record in records}
+    requested = (requested or "").strip()
+    return requested if requested in known_ids else "all"
 
 
 def _plan_redirect(
@@ -140,6 +158,11 @@ def investmap_updates_plan(plan_id: int):
         plan=plan,
         records=records,
         documents_by_record=documents_by_record,
+        active_category=_resolve_active_category(
+            records,
+            request.args.get("category"),
+        ),
+        status_order=RECORD_STATUS_SORT_ORDER,
         can_manage_updates=_can_manage_investmap_updates(),
         is_admin=session.get("role") == "admin",
     )
