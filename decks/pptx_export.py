@@ -15,6 +15,8 @@ import re
 from lxml import etree
 from pptx import Presentation
 from pptx.oxml.ns import qn
+from pptx.text.text import _Run
+from pptx.util import Pt
 
 from decks.labels import OBJECT_KIND_LABELS
 
@@ -30,6 +32,15 @@ INFO_SHAPE = 'Рисунок 92'      # значок «i»
 
 AREA_LABEL_LAND = 'Площадь земельного участка'
 AREA_LABEL_BUILDING = 'Площадь здания согласно выписки ЕГРН'
+
+# Муниципалитет: основная часть выводится шрифтом шаблона, пояснение в
+# скобках, например «(административно-территориальное образование ...)»,
+# уменьшенным шрифтом. Замены применяются к основной части целиком.
+MUNICIPALITY_TOKEN = '{{MUNICIPALITY}}'
+MUNICIPALITY_NOTE_SIZE = Pt(12)
+MUNICIPALITY_REPLACEMENTS = {
+    'г.о.г.Нижний Новгород': 'г.Н.Новгород',
+}
 
 # Статус инженерии -> текст на слайде (согласовано с заказчиком).
 ENGINEERING_TEXT = {
@@ -107,6 +118,42 @@ def _fill_tokens(slide, values):
                 text = _TOKEN_RE.sub(
                     lambda m: values.get(m.group(1), ''), run.text)
                 _set_run_text(run, text)
+
+
+def split_municipality(value):
+    """(основная часть, пояснение в скобках) для вывода на слайде.
+
+    «г.о.г.Нижний Новгород (административно-территориальное образование
+    Кстовский район)» -> («г.Н.Новгород», «(административно-...район)»).
+    Значение без скобок целиком идёт в основную часть.
+    """
+    text = _one_line(value)
+    head, sep, tail = text.partition('(')
+    main = head.strip()
+    note = ('(' + tail).strip() if sep else ''
+    if not main and note:
+        main, note = note, ''
+    return MUNICIPALITY_REPLACEMENTS.get(main, main), note
+
+
+def _fill_municipality(slide, value):
+    """Подставляет муниципалитет: пояснение в скобках — отдельным run 12 пт."""
+    main, note = split_municipality(value)
+    for shape in _walk(slide.shapes):
+        if not shape.has_text_frame:
+            continue
+        for para in shape.text_frame.paragraphs:
+            for run in list(para.runs):
+                if MUNICIPALITY_TOKEN not in run.text:
+                    continue
+                run.text = run.text.replace(MUNICIPALITY_TOKEN, main)
+                if not note:
+                    continue
+                new_r = copy.deepcopy(run._r)
+                run._r.addnext(new_r)
+                note_run = _Run(new_r, para)
+                note_run.text = ' ' + note
+                note_run.font.size = MUNICIPALITY_NOTE_SIZE
 
 
 def _duplicate_slide(prs, source):
@@ -265,6 +312,7 @@ def build_presentation(deck, slides, settings, template_path=None,
         kind, values = _site_values(data)
         source = land if kind == 'land' else building
         slide = _duplicate_slide(prs, source)
+        _fill_municipality(slide, values.pop('MUNICIPALITY', ''))
         _fill_tokens(slide, values)
         slide.notes_slide.notes_text_frame.text = notes_text(
             data, view.get('service_note'))
