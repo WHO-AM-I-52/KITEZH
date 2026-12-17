@@ -84,7 +84,9 @@ def test_save_with_document_and_download(env):
     login(env, manage=False)
     url = f"/investmap/updates/documents/{doc['id']}/download"
     download = env.client.get(url)
-    assert download.status_code == 200 and download.get_data() == b"REQ-DATA"
+    body = download.get_data()
+    download.close()
+    assert download.status_code == 200 and body == b"REQ-DATA"
     assert env.client.get(
         "/investmap/updates/documents/999999/download"
     ).status_code == 404

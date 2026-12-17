@@ -30,9 +30,13 @@ from services.investmap_data_updates_migrations import (  # noqa: E402
 auth_bp = Blueprint("auth", __name__)
 
 
-@auth_bp.route("/login")
 def login_stub():
     return "login", 401
+
+
+# endpoint «auth.login» нужен login_required (url_for('auth.login'));
+# имя «login» в модуле занято помощником login(env, ...).
+auth_bp.add_url_rule("/login", endpoint="login", view_func=login_stub)
 
 
 def make_app():
