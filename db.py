@@ -4,7 +4,7 @@
 # ╚═══════════════════════════════════════════════════════════════
 
 import sqlite3
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, timedelta, timezone
 
 # ─── ПУТИ ──────────────────────────────────────────────────────
 # Единый источник правды для всех runtime-путей — paths.py (корень проекта).
@@ -802,7 +802,7 @@ def _migrate(conn):
               AND NOT EXISTS (
                   SELECT 1 FROM phonebook_employment e WHERE e.contact_id = p.id
               )
-        """, (datetime.utcnow().isoformat(),))
+        """, (datetime.now(timezone.utc).replace(tzinfo=None).isoformat(),))
         conn.execute(
             "INSERT OR REPLACE INTO settings (key, value) "
             "VALUES ('pb_employment_backfill', '1')"
