@@ -1,72 +1,100 @@
 /* ───────────────────────────────────────────────────────────────
-   Инвент «Новый год» — static/events/new_year/new_year.css
+   Инвент «Новый год» — static/events/new_year/new_year.css (v2)
    Подключается автоматически, пока инвент включён в /admin/events.
    ─────────────────────────────────────────────────────────────── */
 
-/* Падающий снег на странице входа */
+/* Падающий снег: на входе — внутри #login-overlay, на страницах — поверх окна */
 .ny-fall {
   position: absolute; inset: 0; width: 100%; height: 100%;
   pointer-events: none; z-index: 10000;
 }
+.ny-fall-fixed { position: fixed; z-index: 1044; }
 
-/* Сугробы по краям окна (рисуются на canvas, клики проходят насквозь) */
-.ny-drift { position: fixed; bottom: 0; pointer-events: none; z-index: 1045; }
-.ny-drift-left  { left: 0; }
-.ny-drift-right { right: 0; }
-
-/* Ёлка у блока «Онлайн» */
-.ny-tree {
-  position: fixed; bottom: 34px;
-  left: calc(var(--sb-width, 220px) - 50px);
-  z-index: 1046; pointer-events: none;
-  filter: drop-shadow(0 2px 2px rgba(0, 0, 0, .35));
-  transition: left .25s ease;
+/* Сугроб вдоль низа окна (canvas, клики проходят насквозь) */
+.ny-drift {
+  position: fixed; left: 0; bottom: 0; pointer-events: none; z-index: 1045;
 }
-body.sb-col .ny-tree { left: calc(var(--sb-col, 56px) - 44px); }
+
+/* Ёлка стоит на холмике сугроба у блока «Онлайн» */
+.ny-tree {
+  position: fixed; bottom: 6px; left: 0; z-index: 1046; pointer-events: none;
+  filter: drop-shadow(0 3px 3px rgba(0, 0, 0, .35));
+}
 .ny-tree .ny-l { animation: nyTwinkle 1.4s ease-in-out infinite; }
 .ny-tree .ny-l:nth-child(2n) { animation-delay: .5s; }
 .ny-tree .ny-l:nth-child(3n) { animation-delay: .9s; }
 
 @media (max-width: 768px) {
-  .ny-drift-left, .ny-tree { display: none; }
+  .ny-tree { display: none !important; }
 }
 
-/* Шары на буквах K.I.T.E.Z.H */
+/* Иней при бездействии (клики проходят насквозь) */
+.ny-frost {
+  position: fixed; inset: 0; width: 100%; height: 100%;
+  pointer-events: none; z-index: 100000;
+  transition: opacity .9s ease;
+}
+
+/* Глянцевые шары на буквах K.I.T.E.Z.H */
 .ny-letters { display: inline-flex; align-items: center; gap: 4px; vertical-align: middle; }
 .ny-ball {
   position: relative; display: inline-flex; align-items: center; justify-content: center;
-  width: 22px; height: 22px; border-radius: 50%;
+  width: 24px; height: 24px; border-radius: 50%;
   font-size: 12px; font-weight: 700; line-height: 1; color: #fff;
-  text-shadow: 0 1px 1px rgba(0, 0, 0, .4);
-  box-shadow: inset -3px -4px 6px rgba(0, 0, 0, .28),
-              inset 3px 3px 5px rgba(255, 255, 255, .35),
-              0 1px 3px rgba(0, 0, 0, .35);
+  box-shadow: inset -4px -5px 8px rgba(0, 0, 0, .32),
+              inset 2px 2px 5px rgba(255, 255, 255, .45),
+              0 2px 4px rgba(0, 0, 0, .4);
   transform-origin: 50% -8px;
   animation: nySwing 3.2s ease-in-out infinite;
 }
 .ny-ball::before {
   content: ''; position: absolute; top: -4px; left: 50%;
-  width: 6px; height: 4px; margin-left: -3px;
-  background: #d4af37; border-radius: 2px 2px 0 0;
+  width: 7px; height: 5px; margin-left: -3.5px;
+  background: linear-gradient(#f5d77a, #b8902a); border-radius: 2px 2px 0 0;
 }
 .ny-ball::after {
-  content: ''; position: absolute; top: 3px; left: 4px;
-  width: 6px; height: 3px; border-radius: 50%;
-  background: rgba(255, 255, 255, .55); transform: rotate(-35deg);
+  content: ''; position: absolute; top: 12%; left: 14%;
+  width: 42%; height: 24%; border-radius: 50%;
+  background: linear-gradient(rgba(255, 255, 255, .95), rgba(255, 255, 255, .05));
+  transform: rotate(-35deg); pointer-events: none;
 }
-.ny-c0 { background: radial-gradient(circle at 35% 30%, #ff8a80, #c62828); }
-.ny-c1 { background: radial-gradient(circle at 35% 30%, #ffe082, #f9a825); }
-.ny-c2 { background: radial-gradient(circle at 35% 30%, #82b1ff, #1565c0); }
-.ny-c3 { background: radial-gradient(circle at 35% 30%, #a5d6a7, #2e7d32); }
-.ny-c4 { background: radial-gradient(circle at 35% 30%, #ce93d8, #6a1b9a); }
-.ny-c5 { background: radial-gradient(circle at 35% 30%, #ffcc80, #e65100); }
+.ny-in {
+  position: absolute; inset: 0; border-radius: 50%; overflow: hidden;
+  display: flex; align-items: center; justify-content: center;
+}
+.ny-tx { position: relative; z-index: 2; text-shadow: 0 1px 2px rgba(0, 0, 0, .55); }
+.ny-sh {
+  position: absolute; inset: -30%; z-index: 1; opacity: .5; mix-blend-mode: screen;
+  background: conic-gradient(from 0deg,
+    rgba(255, 255, 255, 0), rgba(255, 255, 255, .7), rgba(120, 200, 255, 0),
+    rgba(255, 150, 255, .6), rgba(255, 255, 255, 0), rgba(255, 240, 150, .6),
+    rgba(255, 255, 255, 0));
+  animation: nySpin 6s linear infinite;
+}
+.ny-sp {
+  position: absolute; width: 9px; height: 9px; z-index: 3; opacity: 0; pointer-events: none;
+  background:
+    radial-gradient(circle, #fff 0 18%, rgba(255, 255, 255, 0) 60%),
+    linear-gradient(#fff, #fff) center / 1.5px 100% no-repeat,
+    linear-gradient(#fff, #fff) center / 100% 1.5px no-repeat;
+  animation: nyGlint 5s ease-in-out infinite;
+}
+.ny-sp0 { top: 18%; right: 12%; }
+.ny-sp1 { bottom: 20%; left: 14%; animation-duration: 7s; }
+
+.ny-c0 { background: radial-gradient(circle at 32% 28%, #ffb3ab, #e53935 55%, #7f1010); }
+.ny-c1 { background: radial-gradient(circle at 32% 28%, #fff1b0, #fbc02d 55%, #8a5a00); }
+.ny-c2 { background: radial-gradient(circle at 32% 28%, #b5d4ff, #1e6fe0 55%, #0a2a73); }
+.ny-c3 { background: radial-gradient(circle at 32% 28%, #c4efc8, #2fa04a 55%, #0b4a1c); }
+.ny-c4 { background: radial-gradient(circle at 32% 28%, #e8c4f0, #9a2fc0 55%, #3e0a5c); }
+.ny-c5 { background: radial-gradient(circle at 32% 28%, #ffd9a6, #f57c00 55%, #7a3200); }
 .ny-dot {
   width: 3px; height: 3px; border-radius: 50%; background: #ffd54f;
-  align-self: flex-end; margin: 0 -1px 5px;
+  align-self: flex-end; margin: 0 -1px 5px; box-shadow: 0 0 4px #ffd54f;
 }
-.ny-lg .ny-ball { width: 34px; height: 34px; font-size: 18px; }
-.ny-lg .ny-ball::before { top: -5px; width: 8px; height: 5px; margin-left: -4px; }
-.ny-lg .ny-ball::after  { top: 5px; left: 7px; width: 9px; height: 4px; }
+.ny-lg .ny-ball { width: 36px; height: 36px; font-size: 19px; }
+.ny-lg .ny-ball::before { top: -6px; width: 9px; height: 6px; margin-left: -4.5px; }
+.ny-lg .ny-sp { width: 13px; height: 13px; }
 .ny-lg .ny-dot { width: 4px; height: 4px; margin-bottom: 8px; }
 .login-card h2 .ny-letters { gap: 6px; }
 
@@ -74,11 +102,17 @@ body.sb-col .ny-tree { left: calc(var(--sb-col, 56px) - 44px); }
   0%, 100% { transform: rotate(-4deg); }
   50%      { transform: rotate(4deg); }
 }
+@keyframes nySpin { to { transform: rotate(360deg); } }
 @keyframes nyTwinkle {
   0%, 100% { opacity: 1; }
   50%      { opacity: .2; }
 }
+@keyframes nyGlint {
+  0%, 82%, 100% { opacity: 0; transform: scale(.3) rotate(0deg); }
+  90%           { opacity: 1; transform: scale(1.15) rotate(45deg); }
+}
 
 @media (prefers-reduced-motion: reduce) {
-  .ny-ball, .ny-tree .ny-l { animation: none; }
+  .ny-ball, .ny-sh, .ny-sp, .ny-tree .ny-l { animation: none; }
+  .ny-sp { display: none; }
 }
