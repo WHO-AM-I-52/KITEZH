@@ -39,6 +39,10 @@ _IMPORT_NAME = {
 def register(admin_bp):
     """Навесить роуты дашборда и управления зависимостями на admin_bp."""
 
+    # ─── Инвенты (праздничные оформления): /admin/events ─────────
+    from events import register as register_events
+    register_events(admin_bp)
+
     # ─── /admin дашборд ──────────────────────────────────────────
     @admin_bp.route('/admin')
     @login_required

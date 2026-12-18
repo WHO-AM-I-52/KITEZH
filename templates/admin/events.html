@@ -1,0 +1,48 @@
+{% extends 'base.html' %}
+{% block content %}
+<div class="d-flex align-items-center mb-4 gap-3">
+  <h5 class="mb-0" style="color:#1B5E7B">
+    <i class="bi bi-stars me-1"></i> Инвенты
+  </h5>
+  <a href="{{ url_for('admin.admin_index') }}" class="btn btn-sm btn-outline-secondary ms-auto">
+    <i class="bi bi-arrow-left"></i> Администрирование
+  </a>
+</div>
+
+<div class="row g-3" style="max-width:900px">
+  {% for ev in events %}
+  <div class="col-md-6">
+    <div class="card h-100 p-3" style="border-left:4px solid {{ ev.color }}">
+      <div class="d-flex align-items-start gap-3">
+        <i class="bi {{ ev.icon }}" style="font-size:2rem;color:{{ ev.color }}"></i>
+        <div class="flex-grow-1">
+          <div class="fw-bold" style="color:{{ ev.color }}">{{ ev.title }}</div>
+          <div class="text-muted mb-2" style="font-size:12px">{{ ev.description }}</div>
+          <div class="mb-2" style="font-size:12px">
+            Сейчас:
+            {% if ev.enabled %}
+              <span class="badge bg-success">включён</span>
+            {% else %}
+              <span class="badge bg-secondary">выключен</span>
+            {% endif %}
+          </div>
+          <form method="post" action="{{ url_for('admin.admin_event_toggle', name=ev.key) }}">
+            {% if ev.enabled %}
+              <input type="hidden" name="enabled" value="0">
+              <button type="submit" class="btn btn-sm btn-outline-secondary">
+                <i class="bi bi-toggle-off"></i> Выключить
+              </button>
+            {% else %}
+              <input type="hidden" name="enabled" value="1">
+              <button type="submit" class="btn btn-sm btn-outline-success">
+                <i class="bi bi-toggle-on"></i> Включить
+              </button>
+            {% endif %}
+          </form>
+        </div>
+      </div>
+    </div>
+  </div>
+  {% endfor %}
+</div>
+{% endblock %}

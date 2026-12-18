@@ -1,0 +1,84 @@
+/* ───────────────────────────────────────────────────────────────
+   Инвент «Новый год» — static/events/new_year/new_year.css
+   Подключается автоматически, пока инвент включён в /admin/events.
+   ─────────────────────────────────────────────────────────────── */
+
+/* Падающий снег на странице входа */
+.ny-fall {
+  position: absolute; inset: 0; width: 100%; height: 100%;
+  pointer-events: none; z-index: 10000;
+}
+
+/* Сугробы по краям окна (рисуются на canvas, клики проходят насквозь) */
+.ny-drift { position: fixed; bottom: 0; pointer-events: none; z-index: 1045; }
+.ny-drift-left  { left: 0; }
+.ny-drift-right { right: 0; }
+
+/* Ёлка у блока «Онлайн» */
+.ny-tree {
+  position: fixed; bottom: 34px;
+  left: calc(var(--sb-width, 220px) - 50px);
+  z-index: 1046; pointer-events: none;
+  filter: drop-shadow(0 2px 2px rgba(0, 0, 0, .35));
+  transition: left .25s ease;
+}
+body.sb-col .ny-tree { left: calc(var(--sb-col, 56px) - 44px); }
+.ny-tree .ny-l { animation: nyTwinkle 1.4s ease-in-out infinite; }
+.ny-tree .ny-l:nth-child(2n) { animation-delay: .5s; }
+.ny-tree .ny-l:nth-child(3n) { animation-delay: .9s; }
+
+@media (max-width: 768px) {
+  .ny-drift-left, .ny-tree { display: none; }
+}
+
+/* Шары на буквах K.I.T.E.Z.H */
+.ny-letters { display: inline-flex; align-items: center; gap: 4px; vertical-align: middle; }
+.ny-ball {
+  position: relative; display: inline-flex; align-items: center; justify-content: center;
+  width: 22px; height: 22px; border-radius: 50%;
+  font-size: 12px; font-weight: 700; line-height: 1; color: #fff;
+  text-shadow: 0 1px 1px rgba(0, 0, 0, .4);
+  box-shadow: inset -3px -4px 6px rgba(0, 0, 0, .28),
+              inset 3px 3px 5px rgba(255, 255, 255, .35),
+              0 1px 3px rgba(0, 0, 0, .35);
+  transform-origin: 50% -8px;
+  animation: nySwing 3.2s ease-in-out infinite;
+}
+.ny-ball::before {
+  content: ''; position: absolute; top: -4px; left: 50%;
+  width: 6px; height: 4px; margin-left: -3px;
+  background: #d4af37; border-radius: 2px 2px 0 0;
+}
+.ny-ball::after {
+  content: ''; position: absolute; top: 3px; left: 4px;
+  width: 6px; height: 3px; border-radius: 50%;
+  background: rgba(255, 255, 255, .55); transform: rotate(-35deg);
+}
+.ny-c0 { background: radial-gradient(circle at 35% 30%, #ff8a80, #c62828); }
+.ny-c1 { background: radial-gradient(circle at 35% 30%, #ffe082, #f9a825); }
+.ny-c2 { background: radial-gradient(circle at 35% 30%, #82b1ff, #1565c0); }
+.ny-c3 { background: radial-gradient(circle at 35% 30%, #a5d6a7, #2e7d32); }
+.ny-c4 { background: radial-gradient(circle at 35% 30%, #ce93d8, #6a1b9a); }
+.ny-c5 { background: radial-gradient(circle at 35% 30%, #ffcc80, #e65100); }
+.ny-dot {
+  width: 3px; height: 3px; border-radius: 50%; background: #ffd54f;
+  align-self: flex-end; margin: 0 -1px 5px;
+}
+.ny-lg .ny-ball { width: 34px; height: 34px; font-size: 18px; }
+.ny-lg .ny-ball::before { top: -5px; width: 8px; height: 5px; margin-left: -4px; }
+.ny-lg .ny-ball::after  { top: 5px; left: 7px; width: 9px; height: 4px; }
+.ny-lg .ny-dot { width: 4px; height: 4px; margin-bottom: 8px; }
+.login-card h2 .ny-letters { gap: 6px; }
+
+@keyframes nySwing {
+  0%, 100% { transform: rotate(-4deg); }
+  50%      { transform: rotate(4deg); }
+}
+@keyframes nyTwinkle {
+  0%, 100% { opacity: 1; }
+  50%      { opacity: .2; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ny-ball, .ny-tree .ny-l { animation: none; }
+}
