@@ -9,6 +9,7 @@
   pointer-events: none; z-index: 10000;
 }
 .ny-fall-fixed { position: fixed; z-index: 1044; }
+.ny-drift-in { position: absolute; z-index: 10001; }
 
 /* Сугроб вдоль низа окна (canvas, клики проходят насквозь) */
 .ny-drift {

@@ -1,7 +1,7 @@
 /* ───────────────────────────────────────────────────────────────
    Инвент «Новый год» — static/events/new_year/new_year.js (v2)
    Без внешних библиотек. Подключается, пока инвент включён.
-   - вход (#login-overlay): падающий снег, шары на заголовке;
+   - вход (#login-overlay): падающий снег и сугроб, шары на заголовке;
    - остальные страницы: падающие снежинки, сугроб вдоль низа окна
      (прирастает там, где упала снежинка; разгребается курсором),
      ёлка у блока «Онлайн», шары на K.I.T.E.Z.H;
@@ -15,7 +15,7 @@
   if (window.__nyLoaded) return;
   window.__nyLoaded = true;
 
-  var STORE = 'ny_snow_v1', STEP = 4, DH = 72, IDLE_MS = 60000;
+  var STORE = 'ny_snow_v1', STEP = 4, DH = 76, IDLE_MS = 60000;
   var reduceMotion = !!(window.matchMedia &&
     window.matchMedia('(prefers-reduced-motion: reduce)').matches);
   var isLogin = !!document.getElementById('login-overlay');
@@ -84,59 +84,6 @@
     root.setAttribute('data-ny-balls', '1');
   }
 
-  /* ───── Падающий снег на странице входа ───── */
-  function startLoginSnow(host) {
-    var canvas = mk('canvas', 'ny-fall');
-    host.appendChild(canvas);
-    var ctx = canvas.getContext('2d');
-    var dpr = Math.min(window.devicePixelRatio || 1, 1.5);
-    var W = 0, H = 0, flakes = [], raf = 0, last = 0;
-
-    function flake(top) {
-      var r = rnd(1, 3.4);
-      return {
-        x: rnd(0, W), y: top ? rnd(-20, -2) : rnd(0, H), r: r,
-        vy: 22 + r * 14, amp: rnd(8, 26), ph: rnd(0, 6.28), fq: rnd(0.4, 1.1),
-        a: 0.45 + 0.45 * (r / 3.4)
-      };
-    }
-    function resize() {
-      W = window.innerWidth; H = window.innerHeight;
-      canvas.width = Math.round(W * dpr); canvas.height = Math.round(H * dpr);
-      canvas.style.width = W + 'px'; canvas.style.height = H + 'px';
-      var count = W < 700 ? 45 : 95;
-      flakes = [];
-      for (var i = 0; i < count; i++) flakes.push(flake(false));
-    }
-    function tick(ts) {
-      var dt = Math.min((ts - last) / 1000 || 0, 0.05);
-      last = ts;
-      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-      ctx.clearRect(0, 0, W, H);
-      for (var i = 0; i < flakes.length; i++) {
-        var f = flakes[i];
-        f.y += f.vy * dt;
-        f.ph += f.fq * dt;
-        if (f.y > H + 6) { flakes[i] = flake(true); continue; }
-        ctx.globalAlpha = f.a;
-        ctx.fillStyle = '#fff';
-        ctx.beginPath();
-        ctx.arc(f.x + Math.sin(f.ph) * f.amp, f.y, f.r, 0, 6.2832);
-        ctx.fill();
-      }
-      ctx.globalAlpha = 1;
-      raf = requestAnimationFrame(tick);
-    }
-    function start() { if (!raf) { last = performance.now(); raf = requestAnimationFrame(tick); } }
-    function stop() { if (raf) { cancelAnimationFrame(raf); raf = 0; } }
-    resize();
-    window.addEventListener('resize', resize);
-    document.addEventListener('visibilitychange', function () {
-      if (document.hidden) stop(); else start();
-    });
-    start();
-  }
-
   /* ───── Ёлка ───── */
   var TREE_SVG =
     '<svg viewBox="0 0 80 112" width="78" height="109" aria-hidden="true">' +
@@ -168,12 +115,13 @@
     '</svg>';
 
   /* ───── Сугроб + падающие снежинки (все страницы, кроме входа) ───── */
-  function startSnow() {
-    var sidebar = document.querySelector('.sidebar');
-    var fall = mk('canvas', 'ny-fall ny-fall-fixed');
-    var drift = mk('canvas', 'ny-drift');
-    document.body.appendChild(fall);
-    document.body.appendChild(drift);
+  function startSnow(host) {
+    var inLogin = !!host, parent = host || document.body;
+    var sidebar = inLogin ? null : document.querySelector('.sidebar');
+    var fall = mk('canvas', inLogin ? 'ny-fall' : 'ny-fall ny-fall-fixed');
+    var drift = mk('canvas', inLogin ? 'ny-drift ny-drift-in' : 'ny-drift');
+    parent.appendChild(fall);
+    parent.appendChild(drift);
     var tree = null;
     if (sidebar) {
       tree = mk('div', 'ny-tree');
@@ -228,14 +176,14 @@
       cap = []; flo = [];
       for (var i = 0; i < cols; i++) {
         var x = i * STEP;
-        var mid = 17 + 3 * Math.sin(x * 0.03 + p2) + 1.5 * Math.sin(x * 0.11 + p3);
+        var mid = 51 + 5 * Math.sin(x * 0.03 + p2) + 3 * Math.sin(x * 0.11 + p3);
         var val = mid;
         if (sbW > 40) {
           var left = 50 + 9 * Math.sin(x * 0.05 + p1) + 5 * Math.sin(x * 0.13 + p2);
           var w = smooth((sbW + 30 - x) / 60);
           val = mid * (1 - w) + left * w;
         }
-        val += 12 * smooth((x - (VW - 300)) / 260);
+        val += 6 * smooth((x - (VW - 300)) / 260);
         var f = 0;
         if (showTree && x > treeL - 14 && x < treeL + 92) {
           f = 15 * Math.min(smooth((x - (treeL - 14)) / 14), smooth((treeL + 92 - x) / 14));
@@ -243,11 +191,11 @@
         flo.push(f);
         cap.push(Math.min(DH - 4, Math.max(val, f + 4)));
       }
-      var src = first ? restore() : (old.length ? old : null);
+      var src = first ? (inLogin ? null : restore()) : (old.length ? old : null);
       if (src) cur = resampleFrom(src);
       else { cur = []; for (var j = 0; j < cols; j++) cur.push(cap[j] * 0.5); }
       for (var k = 0; k < cols; k++) cur[k] = clamp(cur[k], flo[k], cap[k]);
-      var count = VW < 700 ? 28 : 55;
+      var count = inLogin ? (VW < 700 ? 45 : 80) : (VW < 700 ? 28 : 55);
       if (flakes.length !== count) {
         flakes = [];
         for (var q = 0; q < count; q++) flakes.push(newFlake(false));
@@ -362,7 +310,7 @@
     function stop() { if (raf) { cancelAnimationFrame(raf); raf = 0; } }
 
     function save() {
-      if (!ls || !saveDirty) return;
+      if (inLogin || !ls || !saveDirty) return;
       try {
         ls.setItem(STORE, JSON.stringify({ w: VW, c: cur.map(function (v) { return Math.round(v * 10) / 10; }) }));
         saveDirty = false;
@@ -523,7 +471,7 @@
     if (isLogin) {
       if (ls) { try { ls.removeItem(STORE); } catch (e) { /* ignore */ } }
       ballify(document.querySelector('.login-card h2'), 'ny-lg');
-      if (!reduceMotion) startLoginSnow(document.getElementById('login-overlay'));
+      if (!reduceMotion) startSnow(document.getElementById('login-overlay'));
     } else {
       ballify(document.querySelector('.topbar-brand'), 'ny-sm');
       if (!reduceMotion) startSnow();
