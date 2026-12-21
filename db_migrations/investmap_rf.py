@@ -5,6 +5,143 @@
 """
 
 
+_SNAPSHOTS_TABLE = "investmap_rf_card_snapshots"
+_SNAPSHOTS_TABLE_NEW = "investmap_rf_card_snapshots_new"
+
+_SNAPSHOTS_COLUMNS = (
+    "id, global_id, payload_json, payload_sha256, "
+    "fetched_at_utc, filling_level, region_code"
+)
+
+
+def _snapshots_have_unique_pair(conn):
+    """True, если на (global_id, payload_sha256) задано уникальное ограничение."""
+    for index_row in conn.execute(
+        f"PRAGMA index_list({_SNAPSHOTS_TABLE})"
+    ).fetchall():
+        # index_list: seq, name, unique, origin, partial
+        if not index_row[2]:
+            continue
+        columns = [
+            column_row[2]
+            for column_row in conn.execute(
+                f'PRAGMA index_info("{index_row[1]}")'
+            ).fetchall()
+        ]
+        if columns == ["global_id", "payload_sha256"]:
+            return True
+    return False
+
+
+def _drop_snapshots_unique_pair(conn):
+    """
+    Снимает UNIQUE(global_id, payload_sha256) с таблицы снимков.
+
+    Карточка может вернуться к ранее виденному состоянию (A -> B -> A):
+    хеш совпадает со старым снимком, но не с последним, и это новое
+    изменение, а не дубликат. Уникальность по всей истории такой снимок
+    блокировала (IntegrityError). Дубликат подряд по-прежнему отсекает
+    save_card_snapshot, сравнивая хеш с последним снимком.
+
+    SQLite не умеет удалять UNIQUE из CREATE TABLE, поэтому таблица
+    пересобирается: id и данные сохраняются, ссылки из
+    investmap_rf_card_changes остаются валидными. Операция идемпотентна.
+    """
+    if not _snapshots_have_unique_pair(conn):
+        return
+
+    foreign_keys_on = bool(conn.execute("PRAGMA foreign_keys").fetchone()[0])
+    if foreign_keys_on:
+        if conn.in_transaction:
+            raise RuntimeError(
+                "Нельзя пересобрать investmap_rf_card_snapshots при "
+                "включённых foreign_keys внутри открытой транзакции."
+            )
+        conn.execute("PRAGMA foreign_keys = OFF")
+
+    try:
+        conn.execute("SAVEPOINT investmap_rf_snapshots_rebuild")
+        try:
+            old_sequence = conn.execute(
+                "SELECT seq FROM sqlite_sequence WHERE name = ?",
+                (_SNAPSHOTS_TABLE,),
+            ).fetchone()
+            old_count = conn.execute(
+                f"SELECT COUNT(*) FROM {_SNAPSHOTS_TABLE}"
+            ).fetchone()[0]
+
+            conn.execute(f"DROP TABLE IF EXISTS {_SNAPSHOTS_TABLE_NEW}")
+            conn.execute(
+                f"""
+                CREATE TABLE {_SNAPSHOTS_TABLE_NEW} (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    global_id INTEGER NOT NULL,
+                    payload_json TEXT NOT NULL,
+                    payload_sha256 TEXT NOT NULL,
+                    fetched_at_utc TEXT NOT NULL,
+                    filling_level INTEGER,
+                    region_code INTEGER
+                )
+                """
+            )
+            conn.execute(
+                f"""
+                INSERT INTO {_SNAPSHOTS_TABLE_NEW} ({_SNAPSHOTS_COLUMNS})
+                SELECT {_SNAPSHOTS_COLUMNS}
+                FROM {_SNAPSHOTS_TABLE}
+                ORDER BY id
+                """
+            )
+            new_count = conn.execute(
+                f"SELECT COUNT(*) FROM {_SNAPSHOTS_TABLE_NEW}"
+            ).fetchone()[0]
+            if new_count != old_count:
+                raise RuntimeError(
+                    "Пересборка investmap_rf_card_snapshots: число строк "
+                    f"не совпало ({old_count} -> {new_count})."
+                )
+
+            conn.execute(f"DROP TABLE {_SNAPSHOTS_TABLE}")
+            conn.execute(
+                f"ALTER TABLE {_SNAPSHOTS_TABLE_NEW} "
+                f"RENAME TO {_SNAPSHOTS_TABLE}"
+            )
+
+            if old_sequence is not None:
+                updated = conn.execute(
+                    "UPDATE sqlite_sequence SET seq = MAX(seq, ?) "
+                    "WHERE name = ?",
+                    (old_sequence[0], _SNAPSHOTS_TABLE),
+                ).rowcount
+                if not updated:
+                    conn.execute(
+                        "INSERT INTO sqlite_sequence (name, seq) "
+                        "VALUES (?, ?)",
+                        (_SNAPSHOTS_TABLE, old_sequence[0]),
+                    )
+
+            if conn.execute(
+                "SELECT name FROM sqlite_master "
+                "WHERE type = 'table' AND name = 'investmap_rf_card_changes'"
+            ).fetchone():
+                violations = conn.execute(
+                    "PRAGMA foreign_key_check(investmap_rf_card_changes)"
+                ).fetchall()
+                if violations:
+                    raise RuntimeError(
+                        "После пересборки investmap_rf_card_snapshots "
+                        "нарушены ссылки investmap_rf_card_changes."
+                    )
+        except Exception:
+            conn.execute("ROLLBACK TO SAVEPOINT investmap_rf_snapshots_rebuild")
+            conn.execute("RELEASE SAVEPOINT investmap_rf_snapshots_rebuild")
+            raise
+        conn.execute("RELEASE SAVEPOINT investmap_rf_snapshots_rebuild")
+    finally:
+        if foreign_keys_on:
+            conn.execute("PRAGMA foreign_keys = ON")
+
+
 def _migrate_investmap_rf_snapshot_tables(conn):
     """Создаёт read-only хранилище API-снимков Инвестиционной карты РФ."""
     conn.executescript(
@@ -16,12 +153,8 @@ def _migrate_investmap_rf_snapshot_tables(conn):
             payload_sha256 TEXT NOT NULL,
             fetched_at_utc TEXT NOT NULL,
             filling_level INTEGER,
-            region_code INTEGER,
-            UNIQUE(global_id, payload_sha256)
+            region_code INTEGER
         );
-
-        CREATE INDEX IF NOT EXISTS idx_investmap_rf_snapshots_card_fetched
-            ON investmap_rf_card_snapshots(global_id, fetched_at_utc);
 
         CREATE TABLE IF NOT EXISTS investmap_rf_card_changes (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -37,6 +170,18 @@ def _migrate_investmap_rf_snapshot_tables(conn):
             FOREIGN KEY (current_snapshot_id)
                 REFERENCES investmap_rf_card_snapshots(id)
         );
+        """
+    )
+
+    _drop_snapshots_unique_pair(conn)
+
+    conn.executescript(
+        """
+        CREATE INDEX IF NOT EXISTS idx_investmap_rf_snapshots_card_fetched
+            ON investmap_rf_card_snapshots(global_id, fetched_at_utc);
+
+        CREATE INDEX IF NOT EXISTS idx_investmap_rf_snapshots_card_hash
+            ON investmap_rf_card_snapshots(global_id, payload_sha256);
 
         CREATE INDEX IF NOT EXISTS idx_investmap_rf_changes_card_detected
             ON investmap_rf_card_changes(global_id, detected_at_utc);
