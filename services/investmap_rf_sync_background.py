@@ -4,6 +4,7 @@ import threading
 
 from db import get_db
 from services.investmap_rf_daily_sync import run_weekday_daily_sync
+from services.investmap_rf_region_scan import maybe_refresh_external_objects
 from services.investmap_rf_sync_plans import recover_interrupted_sync_batches
 from services.investmap_rf_sync_scheduler import run_due_sync_plans
 
@@ -39,14 +40,31 @@ def _recover_interrupted_batches() -> None:
                 pass
 
 
+def _refresh_external_objects(daily_result) -> None:
+    """Запускает скан лотов ДОМ.РФ и частных площадок вместе с синхронизацией.
+
+    Скан выполняется в отдельном потоке и не задерживает проверку планов.
+    Ошибка скана не должна влиять на основную синхронизацию.
+    """
+    try:
+        started_today = (
+            isinstance(daily_result, dict)
+            and daily_result.get("status") == "created"
+        )
+        maybe_refresh_external_objects(get_db, force=started_today)
+    except Exception:
+        pass
+
+
 def _run_once() -> None:
     try:
         if not _lock.acquire(blocking=False):
             return
 
         try:
-            run_weekday_daily_sync(get_db)
+            daily_result = run_weekday_daily_sync(get_db)
             run_due_sync_plans(get_db)
+            _refresh_external_objects(daily_result)
         finally:
             _lock.release()
     except Exception:

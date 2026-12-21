@@ -1,0 +1,361 @@
+{% extends 'investmap_dashboard_status.html' %}
+
+{% block content %}
+{{ super() }}
+
+<dialog
+  id="externalDialog"
+  class="border rounded shadow p-0"
+  style="max-width: 1250px; width: 97%;"
+>
+  <div class="p-3">
+    <div class="d-flex justify-content-between align-items-start gap-3 mb-2">
+      <div>
+        <h2 class="h5 mb-1" id="externalTitle"></h2>
+        <div class="text-muted small" id="externalMeta"></div>
+      </div>
+      <button type="button" class="btn-close" id="externalClose" aria-label="Закрыть"></button>
+    </div>
+
+    <div class="d-flex flex-wrap gap-2 align-items-center mb-3">
+      <button type="button" class="btn btn-sm btn-outline-primary" id="externalRefresh">
+        Обновить сейчас
+      </button>
+      <span class="small text-muted" id="externalRefreshState"></span>
+    </div>
+
+    <div class="alert alert-danger d-none" id="externalError"></div>
+
+    <div class="dashboard-details-table-wrap">
+      <table class="dashboard-table dashboard-details-table" style="min-width: 1000px;">
+        <thead id="externalHead"></thead>
+        <tbody id="externalBody"></tbody>
+      </table>
+    </div>
+
+    <div class="text-muted small mt-2" id="externalFootnote"></div>
+  </div>
+</dialog>
+
+<script>
+(function () {
+  "use strict";
+
+  var dialog = document.getElementById("externalDialog");
+  var anchorValue = document.getElementById("kpiNotUpdated") ||
+    document.getElementById("kpiAwaitingApi");
+  if (!dialog || !anchorValue || typeof dialog.showModal !== "function") {
+    return;
+  }
+
+  var endpoint = "{{ url_for('investmap.investmap_dashboard_external') }}";
+  var refreshEndpoint = "{{ url_for('investmap.investmap_dashboard_external_refresh') }}";
+  var portalBase = "https://invest.gov.ru/investment-platforms/";
+
+  var titleEl = document.getElementById("externalTitle");
+  var metaEl = document.getElementById("externalMeta");
+  var headEl = document.getElementById("externalHead");
+  var bodyEl = document.getElementById("externalBody");
+  var errorEl = document.getElementById("externalError");
+  var footEl = document.getElementById("externalFootnote");
+  var stateEl = document.getElementById("externalRefreshState");
+  var refreshBtn = document.getElementById("externalRefresh");
+  var closeBtn = document.getElementById("externalClose");
+
+  var state = { data: null, category: null, polling: null };
+
+  var CONFIG = {
+    domrf: {
+      cardClass: "dashboard-kpi is-primary is-clickable",
+      note: "Лоты аукционов ДОМ.РФ в регионе. Список читается заново при каждом обновлении.",
+      columns: [
+        ["Адрес", function (p) { return p.addressObject; }],
+        ["Статус аукциона", function (p) { return p.auctionStatus; }],
+        ["Начальная цена", function (p) { return p.initialPrice; }],
+        ["Приём заявок до", function (p) { return p.applicationDeadlineDate; }],
+        ["Площадь", function (p) { return p.lotTotalArea; }],
+        ["Категория земель", function (p) { return p.landCategory; }],
+        ["Вид использования", function (p) { return p.authorizedUseType; }]
+      ]
+    },
+    private: {
+      cardClass: "dashboard-kpi is-warning is-clickable",
+      note: "Площадки частных собственников (isPrivate), которых нет в реестре. Список читается заново при каждом обновлении.",
+      columns: [
+        ["Название", function (p) { return p.siteName; }],
+        ["Муниципалитет", function (p) { return p.municipality; }],
+        ["Владелец", function (p) { return p.nameOwner; }],
+        ["Форма собственности", function (p) { return p.objectOwnershipFormat; }],
+        ["Тип", function (p) { return p.typeSites; }],
+        ["Площадь", function (p) { return p.landArea != null ? p.landArea : p.totalSiteArea; }],
+        ["Статус", function (p) { return p.siteStatus; }]
+      ]
+    }
+  };
+  var ORDER = ["domrf", "private"];
+  var cards = {};
+
+  function esc(value) {
+    return String(value == null ? "" : value)
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;")
+      .replace(/'/g, "&#039;");
+  }
+
+  function fmt(value) {
+    if (value == null || value === "") {
+      return "—";
+    }
+    if (Array.isArray(value)) {
+      return value.length ? value.map(fmt).join(", ") : "—";
+    }
+    if (typeof value === "object") {
+      return JSON.stringify(value);
+    }
+    return String(value);
+  }
+
+  function fmtFull(value) {
+    if (value != null && typeof value === "object") {
+      return JSON.stringify(value, null, 1);
+    }
+    return fmt(value);
+  }
+
+  function moscow(value) {
+    if (!value) {
+      return "—";
+    }
+    var date = new Date(value);
+    return isNaN(date.getTime())
+      ? String(value)
+      : date.toLocaleString("ru-RU", { timeZone: "Europe/Moscow" });
+  }
+
+  var anchor = anchorValue.closest("article");
+  var after = anchor;
+  ORDER.forEach(function (key) {
+    var card = document.createElement("article");
+    card.className = CONFIG[key].cardClass;
+    card.setAttribute("role", "button");
+    card.setAttribute("tabindex", "0");
+    card.innerHTML =
+      '<div class="dashboard-kpi-label"></div>' +
+      '<div class="dashboard-kpi-value">—</div>' +
+      '<div class="dashboard-kpi-note"></div>';
+    after.parentNode.insertBefore(card, after.nextSibling);
+    after = card;
+    cards[key] = card;
+
+    card.addEventListener("click", function () { openDialog(key); });
+    card.addEventListener("keydown", function (event) {
+      if (event.key === "Enter" || event.key === " ") {
+        event.preventDefault();
+        openDialog(key);
+      }
+    });
+  });
+
+  function scanNote(data) {
+    var scan = data && data.last_scan;
+    if (data && data.is_running) {
+      return "Идёт сканирование…";
+    }
+    if (!scan) {
+      return "Сканирование ещё не выполнялось.";
+    }
+    if (scan.status === "failed") {
+      return "Последнее сканирование не удалось: " + moscow(scan.finished_at_utc);
+    }
+    return "Обновлено: " + moscow(scan.finished_at_utc);
+  }
+
+  function renderCards() {
+    var data = state.data;
+    ORDER.forEach(function (key) {
+      var group = data && data[key];
+      var card = cards[key];
+      card.querySelector(".dashboard-kpi-label").textContent =
+        group ? group.label : (key === "domrf" ? "Лоты ДОМ.РФ" : "Частные площадки");
+      card.querySelector(".dashboard-kpi-value").textContent =
+        group ? new Intl.NumberFormat("ru-RU").format(group.count) : "—";
+      card.querySelector(".dashboard-kpi-note").textContent = scanNote(data);
+      card.setAttribute("title", CONFIG[key].note);
+    });
+  }
+
+  function renderDialog() {
+    var key = state.category;
+    var data = state.data;
+    if (!key || !data) {
+      return;
+    }
+    var group = data[key];
+    var columns = CONFIG[key].columns;
+
+    titleEl.textContent = group.label;
+    metaEl.textContent = CONFIG[key].note + " " + scanNote(data);
+    refreshBtn.disabled = !!data.is_running;
+    stateEl.textContent = data.is_running ? "Идёт сканирование, данные обновятся автоматически…" : "";
+
+    headEl.innerHTML = "<tr><th>ID</th>" + columns.map(function (column) {
+      return "<th>" + esc(column[0]) + "</th>";
+    }).join("") + "<th></th></tr>";
+
+    if (!group.items.length) {
+      bodyEl.innerHTML =
+        '<tr><td class="dashboard-empty" colspan="' + (columns.length + 2) + '">Нет объектов.</td></tr>';
+      footEl.textContent = "";
+      return;
+    }
+
+    bodyEl.innerHTML = group.items.map(function (item) {
+      var payload = item.payload || {};
+      var link = portalBase + encodeURIComponent(item.global_id) +
+        "?type=investment-platform-other&details=1";
+      var cells = columns.map(function (column) {
+        var text = fmt(column[1](payload));
+        return '<td title="' + esc(text) + '"><span class="dashboard-details-value">' + esc(text) + "</span></td>";
+      }).join("");
+
+      var details = Object.keys(payload).sort().map(function (name) {
+        return "<dt>" + esc(name) + '</dt><dd style="white-space: pre-wrap;">' +
+          esc(fmtFull(payload[name])) + "</dd>";
+      }).join("");
+      if (payload.domRfLink) {
+        details = '<dt>Ссылка на лот</dt><dd><a href="' + esc(payload.domRfLink) +
+          '" target="_blank" rel="noopener">' + esc(payload.domRfLink) + "</a></dd>" + details;
+      }
+
+      return "<tr>" +
+        '<td><a class="dashboard-details-site-link" target="_blank" rel="noopener" href="' +
+        esc(link) + '">' + esc(item.global_id) + "</a></td>" + cells +
+        '<td><button type="button" class="btn btn-sm btn-link external-toggle">Подробнее</button></td></tr>' +
+        '<tr class="d-none"><td colspan="' + (columns.length + 2) + '"><dl class="row mb-0 small">' +
+        details + "</dl></td></tr>";
+    }).join("");
+
+    footEl.textContent = "Всего: " + group.count +
+      ". Владелец-физлицо скрыт; остальные сведения — из публичного API.";
+  }
+
+  function load() {
+    return fetch(endpoint, {
+      credentials: "same-origin",
+      headers: { Accept: "application/json" }
+    })
+      .then(function (response) {
+        return response.json().then(function (data) {
+          return { ok: response.ok, data: data };
+        });
+      })
+      .then(function (result) {
+        if (!result.ok) {
+          throw new Error(result.data && result.data.error || "Не удалось загрузить данные.");
+        }
+        state.data = result.data;
+        renderCards();
+        renderDialog();
+        if (result.data.is_running) {
+          startPolling();
+        }
+        return result.data;
+      });
+  }
+
+  function startPolling() {
+    if (state.polling) {
+      return;
+    }
+    var attempts = 0;
+    state.polling = window.setInterval(function () {
+      attempts += 1;
+      if (attempts > 100) {
+        stopPolling();
+        return;
+      }
+      fetch(endpoint, { credentials: "same-origin", headers: { Accept: "application/json" } })
+        .then(function (response) { return response.json(); })
+        .then(function (data) {
+          state.data = data;
+          renderCards();
+          renderDialog();
+          if (!data.is_running) {
+            stopPolling();
+          }
+        })
+        .catch(function () { stopPolling(); });
+    }, 4000);
+  }
+
+  function stopPolling() {
+    if (state.polling) {
+      window.clearInterval(state.polling);
+      state.polling = null;
+    }
+  }
+
+  function openDialog(key) {
+    state.category = key;
+    errorEl.classList.add("d-none");
+    renderDialog();
+    dialog.showModal();
+    load().catch(function (error) {
+      errorEl.textContent = error.message || "Не удалось загрузить данные.";
+      errorEl.classList.remove("d-none");
+    });
+  }
+
+  refreshBtn.addEventListener("click", function () {
+    errorEl.classList.add("d-none");
+    refreshBtn.disabled = true;
+    fetch(refreshEndpoint, {
+      method: "POST",
+      credentials: "same-origin",
+      headers: { Accept: "application/json" }
+    })
+      .then(function (response) {
+        if (!response.ok) {
+          throw new Error(response.status === 403
+            ? "Недостаточно прав для обновления."
+            : "Не удалось запустить сканирование.");
+        }
+        return response.json();
+      })
+      .then(function () {
+        stateEl.textContent = "Сканирование запущено…";
+        window.setTimeout(function () { load().catch(function () {}); }, 800);
+        startPolling();
+      })
+      .catch(function (error) {
+        refreshBtn.disabled = false;
+        errorEl.textContent = error.message;
+        errorEl.classList.remove("d-none");
+      });
+  });
+
+  bodyEl.addEventListener("click", function (event) {
+    var button = event.target.closest(".external-toggle");
+    if (!button) {
+      return;
+    }
+    var row = button.closest("tr").nextElementSibling;
+    if (row) {
+      row.classList.toggle("d-none");
+    }
+  });
+
+  closeBtn.addEventListener("click", function () { dialog.close(); });
+
+  load().catch(function () {
+    ORDER.forEach(function (key) {
+      cards[key].querySelector(".dashboard-kpi-label").textContent =
+        key === "domrf" ? "Лоты ДОМ.РФ" : "Частные площадки";
+      cards[key].querySelector(".dashboard-kpi-note").textContent = "Не удалось загрузить данные.";
+    });
+  });
+})();
+</script>
+{% endblock %}

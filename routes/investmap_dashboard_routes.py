@@ -26,6 +26,11 @@ from services.investmap_rf_monitor_queries import (
     get_investmap_dashboard_summary,
     get_investmap_fill_history,
 )
+from services.investmap_rf_region_scan import (
+    get_external_objects,
+    is_refresh_running,
+    start_background_refresh,
+)
 
 
 @investmap_bp.route('/investmap')
@@ -42,7 +47,7 @@ def investmap():
 def investmap_dashboard():
     """Отображает отдельный read-only дашборд Инвесткарты."""
     return render_template(
-        "investmap_dashboard_status.html",
+        "investmap_dashboard_external.html",
         api_status_stale_days=STALE_DAYS,
     )
 
@@ -88,6 +93,67 @@ def investmap_dashboard_api_status():
                     "investmap_dashboard_api_status close error | user=%s",
                     user,
                 )
+
+
+@investmap_bp.route("/investmap/dashboard/external")
+@login_required
+@permission_required("can_view_investmap_dashboard")
+def investmap_dashboard_external():
+    """Возвращает лоты ДОМ.РФ и частные площадки региона."""
+    user = getattr(g, "user", {}).get("login", "unknown")
+    db = None
+
+    try:
+        db = get_db()
+        data = get_external_objects(db)
+        db.commit()
+        data["is_running"] = is_refresh_running()
+        return jsonify(data)
+
+    except Exception as exc:
+        err_logger.exception(
+            "investmap_dashboard_external error | user=%s | %s",
+            user,
+            exc,
+        )
+        return jsonify({
+            "error": "Внутренняя ошибка сервера.",
+        }), 500
+
+    finally:
+        if db is not None:
+            try:
+                db.close()
+            except Exception:
+                err_logger.exception(
+                    "investmap_dashboard_external close error | user=%s",
+                    user,
+                )
+
+
+@investmap_bp.route("/investmap/dashboard/external/refresh", methods=["POST"])
+@login_required
+@permission_required("can_refresh_investmap_rf_cards")
+def investmap_dashboard_external_refresh():
+    """Запускает фоновое сканирование лотов ДОМ.РФ и частных площадок."""
+    user = getattr(g, "user", {}).get("login", "unknown")
+
+    try:
+        started = start_background_refresh(get_db)
+        return jsonify({
+            "started": started,
+            "is_running": True,
+        })
+
+    except Exception as exc:
+        err_logger.exception(
+            "investmap_dashboard_external_refresh error | user=%s | %s",
+            user,
+            exc,
+        )
+        return jsonify({
+            "error": "Не удалось запустить сканирование.",
+        }), 500
 
 
 @investmap_bp.route("/investmap/dashboard/data")
