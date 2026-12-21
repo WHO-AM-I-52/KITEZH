@@ -2,10 +2,17 @@
 
 from __future__ import annotations
 
+import hashlib
+import http.client
+import io
 import json
+import logging
+import os
 import socket
+import ssl
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 from dataclasses import dataclass
 from typing import Any
@@ -18,6 +25,15 @@ API_URL = (
 DEFAULT_TIMEOUT_SECONDS = 20
 DEFAULT_RETRY_DELAYS_SECONDS = (1.0, 3.0, 8.0)
 _RETRYABLE_HTTP_CODES = {500, 502, 503, 504}
+
+# Временный обход просроченного сертификата сервера: отпечатки SHA-256
+# принимаемых сертификатов через запятую. Если переменная пуста, проверка
+# сертификата работает как обычно. Обход действует только при ошибке
+# "certificate has expired" и только для сертификата с совпавшим отпечатком.
+PINNED_SHA256_ENV = 'INVESTMAP_RF_PINNED_SHA256'
+_X509_V_ERR_CERT_HAS_EXPIRED = 10
+
+logger = logging.getLogger(__name__)
 
 
 class InvestmapRfClientError(RuntimeError):
@@ -135,16 +151,131 @@ def _error_details(
 
     return f' ({", ".join(details)})' if details else ''
 
+
+def _pinned_fingerprints() -> frozenset[str]:
+    """Читает закреплённые SHA-256 отпечатки из переменной окружения."""
+    raw = os.environ.get(PINNED_SHA256_ENV, '')
+    fingerprints = set()
+
+    for item in raw.replace(';', ',').split(','):
+        value = item.strip().lower().replace(':', '')
+        if len(value) == 64 and all(ch in '0123456789abcdef' for ch in value):
+            fingerprints.add(value)
+
+    return frozenset(fingerprints)
+
+
+def _certificate_error(exc: urllib.error.URLError) -> ssl.SSLCertVerificationError | None:
+    reason = getattr(exc, 'reason', None)
+    if isinstance(reason, ssl.SSLCertVerificationError):
+        return reason
+    return None
+
+
+def _make_pinned_request(
+    request: urllib.request.Request,
+    *,
+    timeout_seconds: int,
+    fingerprints: frozenset[str],
+) -> tuple[int, bytes]:
+    """Выполняет запрос к серверу с просроченным, но закреплённым сертификатом."""
+    parsed = urllib.parse.urlsplit(request.full_url)
+    context = ssl.create_default_context()
+    context.check_hostname = False
+    context.verify_mode = ssl.CERT_NONE
+
+    connection = http.client.HTTPSConnection(
+        parsed.hostname,
+        parsed.port or 443,
+        timeout=timeout_seconds,
+        context=context,
+    )
+
+    try:
+        connection.connect()
+        der_certificate = connection.sock.getpeercert(binary_form=True)
+        fingerprint = hashlib.sha256(der_certificate or b'').hexdigest()
+
+        if fingerprint not in fingerprints:
+            raise InvestmapRfClientError(
+                'Сертификат сервера API просрочен, а его отпечаток '
+                f'({fingerprint}) не совпадает с закреплённым в '
+                f'{PINNED_SHA256_ENV}.'
+            )
+
+        logger.warning(
+            'API Инвестиционной карты РФ: используется закреплённый '
+            'просроченный сертификат %s.',
+            fingerprint,
+        )
+
+        path = parsed.path or '/'
+        if parsed.query:
+            path = f'{path}?{parsed.query}'
+
+        connection.request('GET', path, headers=dict(request.header_items()))
+        response = connection.getresponse()
+        body = response.read()
+
+        if response.status >= 400:
+            raise urllib.error.HTTPError(
+                request.full_url,
+                response.status,
+                response.reason,
+                response.msg,
+                io.BytesIO(body),
+            )
+
+        return response.status, body
+    except urllib.error.HTTPError:
+        raise
+    except (OSError, http.client.HTTPException) as exc:
+        raise urllib.error.URLError(exc) from exc
+    finally:
+        connection.close()
+
 def _make_request(
     request: urllib.request.Request,
     *,
     timeout_seconds: int,
 ) -> tuple[int, bytes]:
-    with urllib.request.urlopen(
-        request,
-        timeout=timeout_seconds,
-    ) as response:
-        return response.status, response.read()
+    try:
+        with urllib.request.urlopen(
+            request,
+            timeout=timeout_seconds,
+        ) as response:
+            return response.status, response.read()
+    except urllib.error.URLError as exc:
+        if isinstance(exc, urllib.error.HTTPError):
+            raise
+
+        cert_error = _certificate_error(exc)
+        if cert_error is None:
+            raise
+
+        # Ошибка сертификата не временная: повторять запрос бессмысленно.
+        fingerprints = _pinned_fingerprints()
+        expired = (
+            getattr(cert_error, 'verify_code', None)
+            == _X509_V_ERR_CERT_HAS_EXPIRED
+        )
+
+        if expired and fingerprints:
+            return _make_pinned_request(
+                request,
+                timeout_seconds=timeout_seconds,
+                fingerprints=fingerprints,
+            )
+
+        hint = (
+            f' Для временного обхода укажите отпечаток в {PINNED_SHA256_ENV}.'
+            if expired
+            else ''
+        )
+        raise InvestmapRfClientError(
+            'Сертификат сервера API Инвестиционной карты РФ не прошёл '
+            f'проверку: {cert_error}.{hint}'
+        ) from exc
 
 
 def fetch_card(
