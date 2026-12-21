@@ -17,6 +17,10 @@ from core.auth_utils import (
 from core.kitezh_logger import err_logger
 from db import get_db
 from routes.investmap_bp import investmap_bp
+from services.investmap_rf_api_status import (
+    STALE_DAYS,
+    get_api_status_overview,
+)
 from services.investmap_rf_monitor_queries import (
     get_investmap_dashboard_details,
     get_investmap_dashboard_summary,
@@ -37,7 +41,53 @@ def investmap():
 @permission_required("can_view_investmap_dashboard")
 def investmap_dashboard():
     """Отображает отдельный read-only дашборд Инвесткарты."""
-    return render_template("investmap_dashboard.html")
+    return render_template(
+        "investmap_dashboard_status.html",
+        api_status_stale_days=STALE_DAYS,
+    )
+
+
+@investmap_bp.route("/investmap/dashboard/api-status")
+@login_required
+@permission_required("can_view_investmap_dashboard")
+def investmap_dashboard_api_status():
+    """Возвращает площадки, которые не обновились по результату API-проверки."""
+    user = getattr(g, "user", {}).get("login", "unknown")
+    db = None
+
+    try:
+        db = get_db()
+        return jsonify(
+            get_api_status_overview(
+                db,
+                manager_name=request.args.get("manager_name"),
+            )
+        )
+
+    except ValueError as exc:
+        return jsonify({
+            "error": str(exc),
+        }), 400
+
+    except Exception as exc:
+        err_logger.exception(
+            "investmap_dashboard_api_status error | user=%s | %s",
+            user,
+            exc,
+        )
+        return jsonify({
+            "error": "Внутренняя ошибка сервера.",
+        }), 500
+
+    finally:
+        if db is not None:
+            try:
+                db.close()
+            except Exception:
+                err_logger.exception(
+                    "investmap_dashboard_api_status close error | user=%s",
+                    user,
+                )
 
 
 @investmap_bp.route("/investmap/dashboard/data")

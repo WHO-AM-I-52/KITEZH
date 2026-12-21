@@ -1,0 +1,258 @@
+{% extends 'investmap_dashboard.html' %}
+
+{% block content %}
+{{ super() }}
+
+<dialog
+  id="apiStatusDialog"
+  class="border rounded shadow p-0"
+  style="max-width: 1100px; width: 96%;"
+>
+  <div class="p-3">
+    <div class="d-flex justify-content-between align-items-start gap-3 mb-2">
+      <div>
+        <h2 class="h5 mb-1">Площадки, которые не обновились</h2>
+        <div class="text-muted small" id="apiStatusMeta"></div>
+      </div>
+      <button type="button" class="btn-close" id="apiStatusClose" aria-label="Закрыть"></button>
+    </div>
+
+    <div class="d-flex flex-wrap gap-2 align-items-center mb-3">
+      <label for="apiStatusFilter" class="small text-muted mb-0">Показать:</label>
+      <select id="apiStatusFilter" class="form-select form-select-sm" style="width: auto;">
+        <option value="all">Все</option>
+        <option value="error">Ошибка проверки</option>
+        <option value="no_result">Нет результата</option>
+        <option value="stale">Проверка устарела</option>
+      </select>
+    </div>
+
+    <div class="alert alert-danger d-none" id="apiStatusError"></div>
+
+    <div class="dashboard-details-table-wrap">
+      <table class="dashboard-table dashboard-details-table">
+        <thead>
+          <tr>
+            <th>ID площадки</th>
+            <th>Причина</th>
+            <th>Ошибка / пояснение</th>
+            <th>Последняя проверка (МСК)</th>
+            <th>Территориальный управляющий</th>
+          </tr>
+        </thead>
+        <tbody id="apiStatusBody">
+          <tr><td class="dashboard-empty" colspan="5">Загрузка…</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <div class="text-muted small mt-2" id="apiStatusFootnote"></div>
+  </div>
+</dialog>
+
+<script>
+(function () {
+  "use strict";
+
+  var dialog = document.getElementById("apiStatusDialog");
+  var awaitingValue = document.getElementById("kpiAwaitingApi");
+  if (!dialog || !awaitingValue || typeof dialog.showModal !== "function") {
+    return;
+  }
+
+  var endpoint = "{{ url_for('investmap.investmap_dashboard_api_status') }}";
+  var monitorBase = "{{ url_for('investmap.investmap_rf_monitor') }}";
+  var staleDays = {{ api_status_stale_days | int }};
+
+  var managerSelect = document.getElementById("managerName");
+  var filterForm = document.getElementById("dashboardFilters");
+  var resetButton = document.getElementById("resetFilters");
+  var filterSelect = document.getElementById("apiStatusFilter");
+  var body = document.getElementById("apiStatusBody");
+  var meta = document.getElementById("apiStatusMeta");
+  var errorBox = document.getElementById("apiStatusError");
+  var footnote = document.getElementById("apiStatusFootnote");
+  var closeButton = document.getElementById("apiStatusClose");
+  var current = null;
+
+  var awaitingCard = awaitingValue.closest("article");
+  var notUpdatedCard = document.createElement("article");
+  notUpdatedCard.className = "dashboard-kpi is-danger is-clickable";
+  notUpdatedCard.setAttribute("role", "button");
+  notUpdatedCard.setAttribute("tabindex", "0");
+  notUpdatedCard.setAttribute("title", "Открыть список площадок, которые не обновились");
+  notUpdatedCard.innerHTML =
+    '<div class="dashboard-kpi-label">Не обновились</div>' +
+    '<div class="dashboard-kpi-value" id="kpiNotUpdated">—</div>' +
+    '<div class="dashboard-kpi-note" id="kpiNotUpdatedNote">' +
+    "Ошибка проверки, нет результата или последняя успешная проверка старше " +
+    staleDays + " дн.</div>";
+  awaitingCard.parentNode.insertBefore(notUpdatedCard, awaitingCard.nextSibling);
+
+  var notUpdatedValue = document.getElementById("kpiNotUpdated");
+  var notUpdatedNote = document.getElementById("kpiNotUpdatedNote");
+
+  awaitingCard.classList.add("is-clickable");
+  awaitingCard.setAttribute("role", "button");
+  awaitingCard.setAttribute("tabindex", "0");
+  awaitingCard.setAttribute("title", "Открыть список площадок без результата проверки");
+
+  function escapeHtml(value) {
+    return String(value == null ? "" : value)
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;")
+      .replace(/'/g, "&#039;");
+  }
+
+  function formatMoscow(value) {
+    if (!value) {
+      return "—";
+    }
+    var date = new Date(value);
+    if (isNaN(date.getTime())) {
+      return escapeHtml(value);
+    }
+    return date.toLocaleString("ru-RU", { timeZone: "Europe/Moscow" });
+  }
+
+  function badgeClass(category) {
+    if (category === "error") {
+      return "text-bg-danger";
+    }
+    if (category === "no_result") {
+      return "text-bg-secondary";
+    }
+    return "text-bg-warning";
+  }
+
+  function loadStatus() {
+    var manager = managerSelect ? managerSelect.value : "";
+    var url = endpoint + (manager ? "?manager_name=" + encodeURIComponent(manager) : "");
+
+    return fetch(url, {
+      credentials: "same-origin",
+      headers: { Accept: "application/json" }
+    })
+      .then(function (response) {
+        return response.json().then(function (data) {
+          return { ok: response.ok, data: data };
+        });
+      })
+      .then(function (result) {
+        if (!result.ok) {
+          throw new Error(result.data && result.data.error || "Не удалось загрузить данные.");
+        }
+        current = result.data;
+        var counts = current.counts || {};
+        notUpdatedValue.textContent = new Intl.NumberFormat("ru-RU").format(counts.total || 0);
+        notUpdatedNote.textContent =
+          "Ошибка: " + (counts.error || 0) +
+          " · Нет результата: " + (counts.no_result || 0) +
+          " · Устарели (> " + staleDays + " дн.): " + (counts.stale || 0);
+        return current;
+      });
+  }
+
+  function render() {
+    if (!current) {
+      return;
+    }
+    var counts = current.counts || {};
+    var category = filterSelect.value;
+    var items = (current.items || []).filter(function (item) {
+      return category === "all" || item.category === category;
+    });
+
+    meta.textContent =
+      "Всего: " + (counts.total || 0) +
+      " (ошибка — " + (counts.error || 0) +
+      ", нет результата — " + (counts.no_result || 0) +
+      ", устарели — " + (counts.stale || 0) + ").";
+
+    if (!items.length) {
+      body.innerHTML =
+        '<tr><td class="dashboard-empty" colspan="5">Нет площадок в этой категории.</td></tr>';
+    } else {
+      body.innerHTML = items.map(function (item) {
+        var note = item.error ||
+          (item.category === "stale"
+            ? "Последняя успешная проверка старше " + staleDays + " дн."
+            : item.category === "no_result" ? "Результат проверки ещё не зафиксирован." : "");
+        return "<tr>" +
+          '<td><a class="dashboard-details-site-link" href="' +
+          escapeHtml(monitorBase + "/" + item.global_id) + '">' +
+          escapeHtml(item.global_id) + "</a></td>" +
+          '<td><span class="badge ' + badgeClass(item.category) + '">' +
+          escapeHtml(item.category_label) + "</span></td>" +
+          "<td>" + escapeHtml(note) + "</td>" +
+          "<td>" + formatMoscow(item.last_check_at_utc) + "</td>" +
+          "<td>" + escapeHtml(item.manager_name || "—") + "</td>" +
+          "</tr>";
+      }).join("");
+    }
+
+    footnote.textContent = current.is_truncated
+      ? "Показаны первые " + (current.items || []).length + " из " + (counts.total || 0) + " площадок."
+      : "Площадки, ожидающие решения по 404, учитываются отдельной панелью.";
+  }
+
+  function openDialog(category) {
+    errorBox.classList.add("d-none");
+    body.innerHTML =
+      '<tr><td class="dashboard-empty" colspan="5">Загрузка…</td></tr>';
+    filterSelect.value = category;
+    dialog.showModal();
+
+    loadStatus().then(render).catch(function (error) {
+      body.innerHTML = "";
+      errorBox.textContent = error.message || "Не удалось загрузить данные.";
+      errorBox.classList.remove("d-none");
+    });
+  }
+
+  function bindOpen(card, category) {
+    card.addEventListener("click", function () {
+      openDialog(category);
+    });
+    card.addEventListener("keydown", function (event) {
+      if (event.key === "Enter" || event.key === " ") {
+        event.preventDefault();
+        openDialog(category);
+      }
+    });
+  }
+
+  bindOpen(notUpdatedCard, "all");
+  bindOpen(awaitingCard, "no_result");
+
+  filterSelect.addEventListener("change", render);
+  closeButton.addEventListener("click", function () {
+    dialog.close();
+  });
+
+  function refreshCounts() {
+    loadStatus().catch(function () {
+      notUpdatedValue.textContent = "—";
+    });
+  }
+
+  if (filterForm) {
+    filterForm.addEventListener("submit", function () {
+      window.setTimeout(refreshCounts, 0);
+    });
+  }
+  if (resetButton) {
+    resetButton.addEventListener("click", function () {
+      window.setTimeout(refreshCounts, 0);
+    });
+  }
+  if (managerSelect) {
+    managerSelect.addEventListener("change", refreshCounts);
+  }
+
+  refreshCounts();
+})();
+</script>
+{% endblock %}
