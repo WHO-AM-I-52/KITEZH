@@ -32,6 +32,7 @@ from services.investmap_rf_monitor_queries import (
     get_monitor_registry_events,
     get_monitor_summary,
 )
+from services.investmap_rf_removal_reasons import get_removal_reason_stats
 
 _MONITOR_CARDS_PER_PAGE = 50
 
@@ -87,7 +88,7 @@ def investmap_rf_monitor():
         )
 
         return render_template(
-            'investmap_rf_monitor.html',
+            'investmap_rf_monitor_reasons.html',
             summary=get_monitor_summary(db),
             cards_page=cards_page,
             registry_cards=get_monitor_registry_cards(
@@ -96,6 +97,7 @@ def investmap_rf_monitor():
             ),
             registry_search_global_id=registry_search_global_id,
             registry_events=get_monitor_registry_events(db),
+            removal_reason_stats=get_removal_reason_stats(db),
             is_admin=session.get('role') == 'admin',
             can_refresh_investmap_rf_cards=get_user_perm(
                 'can_refresh_investmap_rf_cards'
@@ -109,7 +111,7 @@ def investmap_rf_monitor():
         )
         flash('Ошибка при загрузке мониторинга Инвесткарты РФ.', 'error')
         return render_template(
-            'investmap_rf_monitor.html',
+            'investmap_rf_monitor_reasons.html',
             summary={
                 'cards_count': 0,
                 'snapshots_count': 0,
@@ -128,6 +130,7 @@ def investmap_rf_monitor():
             registry_cards=[],
             registry_events=[],
             registry_search_global_id=None,
+            removal_reason_stats=None,
             is_admin=session.get('role') == 'admin',
             can_refresh_investmap_rf_cards=get_user_perm(
                 'can_refresh_investmap_rf_cards'

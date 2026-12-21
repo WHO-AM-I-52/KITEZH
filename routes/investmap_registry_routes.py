@@ -7,9 +7,9 @@
 from flask import (
     current_app,
     flash,
-    g,
     redirect,
     request,
+    session,
     url_for,
 )
 
@@ -33,6 +33,15 @@ from services.investmap_rf_registry import (
     activate_manual_monitored_card,
 )
 from services.investmap_rf_registry_runner import run_registry_card_refresh
+from services.investmap_rf_removal_reasons import (
+    apply_removal_reason,
+    parse_removal_reason,
+)
+
+
+def _current_user_id():
+    """ID текущего пользователя из сессии (g.user в проекте не задаётся)."""
+    return session.get("user_id")
 
 
 @investmap_bp.route("/investmap-rf/monitor/import", methods=["POST"])
@@ -101,21 +110,32 @@ def import_investmap_rf_monitor_registry():
 @admin_required
 def deactivate_investmap_rf_monitor_registry_card(global_id):
     """Снимает карточку с мониторинга после подтверждённого HTTP 404."""
-    user_id = getattr(g, "user", {}).get("id")
+    user_id = _current_user_id()
     conn = get_db()
 
     try:
+        reason = parse_removal_reason(
+            request.form.get("removal_reason_code"),
+            request.form.get("removal_reason_text"),
+        )
+
         result = deactivate_card_not_found_in_api(
             conn,
             global_id=global_id,
             changed_by_user_id=user_id,
+        )
+        apply_removal_reason(
+            conn,
+            global_id=result["global_id"],
+            event_type="deactivated_api_not_found",
+            reason=reason,
         )
 
         if not log_action(
             conn,
             user_id,
             "investmap_rf_registry_deactivate_api_not_found",
-            detail=f"global_id={global_id}",
+            detail=f"global_id={global_id}; reason={reason.description}",
         ):
             raise RuntimeError(
                 "Не удалось записать действие снятия с мониторинга."
@@ -142,7 +162,8 @@ def deactivate_investmap_rf_monitor_registry_card(global_id):
     else:
         flash(
             f"Площадка {result['global_id']} снята с мониторинга: "
-            "внешний API подтвердил отсутствие карточки (HTTP 404).",
+            "внешний API подтвердил отсутствие карточки (HTTP 404). "
+            f"Причина: {reason.description}.",
             "success",
         )
 
@@ -178,7 +199,7 @@ def add_manual_investmap_rf_monitor_card():
         flash("Global ID должен быть положительным целым числом.", "danger")
         return redirect(url_for("investmap.investmap_rf_monitor"))
 
-    user_id = getattr(g, "user", {}).get("id")
+    user_id = _current_user_id()
     conn = get_db()
 
     try:
@@ -290,7 +311,7 @@ def add_manual_investmap_rf_monitor_card():
 @permission_required("can_refresh_investmap_rf_cards")
 def refresh_investmap_rf_monitor_registry_card(global_id):
     """Точечно обновляет одну активную площадку реестра."""
-    user_id = getattr(g, "user", {}).get("id")
+    user_id = _current_user_id()
     conn = get_db()
 
     try:
@@ -405,7 +426,7 @@ def refresh_investmap_rf_monitor_registry_card(global_id):
 @admin_required
 def keep_investmap_rf_monitor_registry_card(global_id):
     """Оставляет площадку в мониторинге после решения оператора."""
-    user_id = getattr(g, "user", {}).get("id")
+    user_id = _current_user_id()
     conn = get_db()
 
     try:
@@ -456,20 +477,32 @@ def keep_investmap_rf_monitor_registry_card(global_id):
 @admin_required
 def deactivate_investmap_rf_monitor_registry_card_by_operator(global_id):
     """Снимает площадку после решения оператора о её отсутствии на карте."""
-    user_id = getattr(g, "user", {}).get("id")
+    user_id = _current_user_id()
     conn = get_db()
 
     try:
+        reason = parse_removal_reason(
+            request.form.get("removal_reason_code"),
+            request.form.get("removal_reason_text"),
+        )
+
         result = deactivate_card_not_found_by_operator(
             conn,
             global_id=global_id,
             changed_by_user_id=user_id,
         )
+        apply_removal_reason(
+            conn,
+            global_id=result["global_id"],
+            event_type="deactivated_operator_not_found",
+            reason=reason,
+        )
+
         if not log_action(
             conn,
             user_id,
             "investmap_rf_registry_deactivate_operator_not_found",
-            detail=f"global_id={global_id}",
+            detail=f"global_id={global_id}; reason={reason.description}",
         ):
             raise RuntimeError("Не удалось записать решение оператора.")
         conn.commit()
@@ -490,7 +523,7 @@ def deactivate_investmap_rf_monitor_registry_card_by_operator(global_id):
     else:
         flash(
             f"Площадка {result['global_id']} снята с отслеживания "
-            "по решению оператора.",
+            f"по решению оператора. Причина: {reason.description}.",
             "success",
         )
 

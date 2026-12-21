@@ -1,0 +1,208 @@
+{% extends 'investmap_rf_monitor.html' %}
+
+{% block content %}
+{{ super() }}
+
+{% if removal_reason_stats %}
+<div class="container-fluid pb-3">
+    <section class="card shadow-sm">
+        <div class="card-header fw-semibold">
+            Причины снятия с мониторинга
+        </div>
+        <div class="card-body">
+            <div class="row g-3">
+                <div class="col-6 col-md">
+                    <div class="text-muted small">Продажа</div>
+                    <div class="h4 mb-0">{{ removal_reason_stats.sale }}</div>
+                </div>
+                <div class="col-6 col-md">
+                    <div class="text-muted small">Аренда</div>
+                    <div class="h4 mb-0">{{ removal_reason_stats.rent }}</div>
+                </div>
+                <div class="col-6 col-md">
+                    <div class="text-muted small">Другое</div>
+                    <div class="h4 mb-0">{{ removal_reason_stats.other }}</div>
+                </div>
+                <div class="col-6 col-md">
+                    <div class="text-muted small">Причина не указана</div>
+                    <div class="h4 mb-0">{{ removal_reason_stats.unspecified }}</div>
+                </div>
+                <div class="col-6 col-md">
+                    <div class="text-muted small">Всего снятий</div>
+                    <div class="h4 mb-0">{{ removal_reason_stats.total }}</div>
+                </div>
+            </div>
+            <div class="form-text mt-2">
+                Считаются события снятия по HTTP 404 и по решению оператора.
+                Если площадка была снята, возвращена и снята повторно,
+                каждое снятие учитывается отдельно.
+            </div>
+        </div>
+    </section>
+</div>
+{% endif %}
+
+{% if is_admin %}
+<dialog
+    id="removal-reason-dialog"
+    class="border rounded shadow p-0"
+    style="max-width: 460px; width: 100%;"
+>
+    <form id="removal-reason-form" method="dialog" class="p-3">
+        <h2 class="h5 mb-1">Причина снятия</h2>
+        <p class="text-muted small mb-3" id="removal-reason-subtitle"></p>
+
+        <div class="mb-3">
+            <label for="removal-reason-select" class="form-label">
+                Причина
+            </label>
+            <select id="removal-reason-select" class="form-select">
+                <option value="" selected disabled>Выберите причину</option>
+                <option value="sale">Продажа</option>
+                <option value="rent">Аренда</option>
+                <option value="other">Другое</option>
+            </select>
+        </div>
+
+        <div class="mb-3 d-none" id="removal-reason-other-wrap">
+            <label for="removal-reason-other" class="form-label">
+                Опишите причину
+            </label>
+            <input
+                id="removal-reason-other"
+                type="text"
+                class="form-control"
+                maxlength="300"
+                autocomplete="off"
+            >
+        </div>
+
+        <div class="text-danger small mb-2 d-none" id="removal-reason-error"></div>
+
+        <div class="d-flex justify-content-end gap-2">
+            <button type="button" class="btn btn-outline-secondary" id="removal-reason-cancel">
+                Отмена
+            </button>
+            <button type="submit" class="btn btn-danger">
+                Снять
+            </button>
+        </div>
+    </form>
+</dialog>
+
+<script>
+(function () {
+    var dialog = document.getElementById('removal-reason-dialog');
+    if (!dialog || typeof dialog.showModal !== 'function') {
+        return;
+    }
+
+    var form = document.getElementById('removal-reason-form');
+    var select = document.getElementById('removal-reason-select');
+    var otherWrap = document.getElementById('removal-reason-other-wrap');
+    var otherInput = document.getElementById('removal-reason-other');
+    var errorBox = document.getElementById('removal-reason-error');
+    var subtitle = document.getElementById('removal-reason-subtitle');
+    var cancelButton = document.getElementById('removal-reason-cancel');
+    var pendingForm = null;
+    var removalPaths = [
+        '/deactivate-api-not-found',
+        '/deactivate-operator-not-found'
+    ];
+
+    function isRemovalForm(target) {
+        if (!(target instanceof HTMLFormElement)) {
+            return false;
+        }
+        var action = target.getAttribute('action') || '';
+        return removalPaths.some(function (path) {
+            return action.slice(-path.length) === path;
+        });
+    }
+
+    function showError(message) {
+        errorBox.textContent = message;
+        errorBox.classList.remove('d-none');
+    }
+
+    function setHidden(target, name, value) {
+        var input = target.querySelector('input[name="' + name + '"]');
+        if (!input) {
+            input = document.createElement('input');
+            input.type = 'hidden';
+            input.name = name;
+            target.appendChild(input);
+        }
+        input.value = value;
+    }
+
+    document.addEventListener('submit', function (event) {
+        if (!isRemovalForm(event.target)) {
+            return;
+        }
+        event.preventDefault();
+        event.stopImmediatePropagation();
+
+        pendingForm = event.target;
+        var match = (pendingForm.getAttribute('action') || '')
+            .match(/registry\/(\d+)\//);
+        subtitle.textContent = match
+            ? 'Площадка ' + match[1] + '. Укажите, почему она снимается с мониторинга.'
+            : 'Укажите, почему площадка снимается с мониторинга.';
+        select.value = '';
+        otherInput.value = '';
+        otherWrap.classList.add('d-none');
+        errorBox.classList.add('d-none');
+        dialog.showModal();
+    }, true);
+
+    select.addEventListener('change', function () {
+        var isOther = select.value === 'other';
+        otherWrap.classList.toggle('d-none', !isOther);
+        errorBox.classList.add('d-none');
+        if (isOther) {
+            otherInput.focus();
+        }
+    });
+
+    cancelButton.addEventListener('click', function () {
+        pendingForm = null;
+        dialog.close();
+    });
+
+    form.addEventListener('submit', function (event) {
+        event.preventDefault();
+
+        if (!select.value) {
+            showError('Выберите причину снятия.');
+            return;
+        }
+
+        var otherText = otherInput.value.trim();
+        if (select.value === 'other' && !otherText) {
+            showError('Для причины «Другое» заполните описание.');
+            otherInput.focus();
+            return;
+        }
+
+        if (!pendingForm) {
+            dialog.close();
+            return;
+        }
+
+        setHidden(pendingForm, 'removal_reason_code', select.value);
+        setHidden(
+            pendingForm,
+            'removal_reason_text',
+            select.value === 'other' ? otherText : ''
+        );
+
+        var target = pendingForm;
+        pendingForm = null;
+        dialog.close();
+        target.submit();
+    });
+})();
+</script>
+{% endif %}
+{% endblock %}
