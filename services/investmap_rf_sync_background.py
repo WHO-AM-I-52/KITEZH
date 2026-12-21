@@ -5,10 +5,14 @@ import threading
 from db import get_db
 from services.investmap_rf_daily_sync import run_weekday_daily_sync
 from services.investmap_rf_region_scan import maybe_refresh_external_objects
-from services.investmap_rf_sync_plans import recover_interrupted_sync_batches
+from services.investmap_rf_sync_recovery import recover_and_resume_interrupted
 from services.investmap_rf_sync_scheduler import run_due_sync_plans
 
 INTERVAL_SEC = 60
+
+# Первый разбор дня (создан запуск или он пропущен из-за незавершённого плана)
+# запускает скан лотов ДОМ.РФ и частных площадок.
+_SCAN_TRIGGER_DAILY_STATUSES = {"created", "skipped_overlap"}
 
 _lock = threading.Lock()
 _state_lock = threading.Lock()
@@ -17,14 +21,18 @@ _started = False
 
 
 def _recover_interrupted_batches() -> None:
-    """Переводит пакеты, зависшие после перезапуска, в безопасную паузу."""
+    """Восстанавливает пакеты, прерванные перезапуском, и возобновляет план.
+
+    Возобновляются только планы, которые выполнялись в момент перезапуска.
+    Планы, приостановленные или остановленные оператором, не затрагиваются.
+    """
     conn = None
 
     try:
         conn = get_db()
-        recovered = recover_interrupted_sync_batches(conn)
+        result = recover_and_resume_interrupted(conn)
 
-        if recovered:
+        if result["recovered"]:
             conn.commit()
     except Exception:
         if conn is not None:
@@ -47,11 +55,11 @@ def _refresh_external_objects(daily_result) -> None:
     Ошибка скана не должна влиять на основную синхронизацию.
     """
     try:
-        started_today = (
+        first_tick_of_day = (
             isinstance(daily_result, dict)
-            and daily_result.get("status") == "created"
+            and daily_result.get("status") in _SCAN_TRIGGER_DAILY_STATUSES
         )
-        maybe_refresh_external_objects(get_db, force=started_today)
+        maybe_refresh_external_objects(get_db, force=first_tick_of_day)
     except Exception:
         pass
 

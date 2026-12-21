@@ -4,6 +4,7 @@ import json
 from datetime import datetime, timezone
 from typing import Any, Callable
 
+from services.investmap_rf_api_check_recorder import record_report_api_checks
 from services.investmap_rf_batch_runner import run_batch
 from services.investmap_rf_sync_plans import (
     BATCH_STATUS_RUNNING,
@@ -238,7 +239,7 @@ def _save_completed_batch(
             batch_id=batch_id,
             report=report,
         )
-        
+
         batch_errors = _collect_batch_errors(report)
 
         if batch_errors:
@@ -254,6 +255,9 @@ def _save_completed_batch(
                     plan_id,
                 ),
             )
+
+        # Результаты проверок попадают в карточки реестра (панель «Не обновились»).
+        record_report_api_checks(conn, report)
 
         conn.commit()
 
@@ -367,6 +371,8 @@ def execute_sync_batch(
             batch_id=batch_id,
             error_message=f"{type(exc).__name__}: {exc}",
         )
+
+
 def _retry_utc_now() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="seconds")
 
@@ -512,6 +518,10 @@ def _save_completed_retry_job(
                 retry_job_id,
             ),
         )
+
+        # Результаты проверок попадают в карточки реестра (панель «Не обновились»).
+        record_report_api_checks(conn, report)
+
         conn.commit()
 
         return {
@@ -581,8 +591,9 @@ def execute_sync_retry_job(
     Выполняет одну изолированную retry-задачу.
 
     API-вызовы выполняются без открытого соединения SQLite. Результат
-    сохраняется только в investmap_rf_sync_retry_jobs; основной план,
-    его cursor, run и batch не изменяются.
+    сохраняется в investmap_rf_sync_retry_jobs; основной план, его cursor,
+    run и batch не изменяются. Результаты проверок карточек записываются
+    в реестр так же, как при обычной синхронизации.
     """
     try:
         prepared = _read_retry_job_for_execution(
