@@ -49,6 +49,7 @@
   }
 
   var endpoint = "{{ url_for('investmap.investmap_dashboard_external') }}";
+  var addUrlTemplate = "{{ url_for('investmap.investmap_dashboard_new_platform_add', global_id=0) }}";
   var refreshEndpoint = "{{ url_for('investmap.investmap_dashboard_external_refresh') }}";
   var portalBase = "https://invest.gov.ru/investment-platforms/";
 
@@ -65,6 +66,20 @@
   var state = { data: null, category: null, polling: null };
 
   var CONFIG = {
+    regular: {
+      cardClass: "dashboard-kpi is-primary is-clickable",
+      canAdd: true,
+      note: "Свободные площадки региона, которых нет в отслеживаемых. Список читается заново при каждом обновлении.",
+      columns: [
+        ["Название", function (p) { return p.siteName; }],
+        ["Муниципалитет", function (p) { return p.municipality; }],
+        ["Адрес", function (p) { return p.adressObject; }],
+        ["Владелец", function (p) { return p.nameOwner; }],
+        ["Форма собственности", function (p) { return p.formOwnerships; }],
+        ["Тип", function (p) { return p.typeSites; }],
+        ["Площадь", function (p) { return p.landArea != null ? p.landArea : p.totalSiteArea; }]
+      ]
+    },
     domrf: {
       cardClass: "dashboard-kpi is-primary is-clickable",
       note: "Лоты аукционов ДОМ.РФ в регионе. Список читается заново при каждом обновлении.",
@@ -92,8 +107,9 @@
       ]
     }
   };
-  var ORDER = ["domrf", "private"];
+  var ORDER = ["regular", "domrf", "private"];
   var cards = {};
+  var LABELS = { regular: "Новые площадки", domrf: "Лоты ДОМ.РФ", private: "Частные площадки" };
 
   function esc(value) {
     return String(value == null ? "" : value)
@@ -178,7 +194,7 @@
       var group = data && data[key];
       var card = cards[key];
       card.querySelector(".dashboard-kpi-label").textContent =
-        group ? group.label : (key === "domrf" ? "Лоты ДОМ.РФ" : "Частные площадки");
+        group ? group.label : LABELS[key];
       card.querySelector(".dashboard-kpi-value").textContent =
         group ? new Intl.NumberFormat("ru-RU").format(group.count) : "—";
       card.querySelector(".dashboard-kpi-note").textContent = scanNote(data);
@@ -232,7 +248,12 @@
       return "<tr>" +
         '<td><a class="dashboard-details-site-link" target="_blank" rel="noopener" href="' +
         esc(link) + '">' + esc(item.global_id) + "</a></td>" + cells +
-        '<td><button type="button" class="btn btn-sm btn-link external-toggle">Подробнее</button></td></tr>' +
+        '<td class="text-nowrap"><button type="button" class="btn btn-sm btn-link external-toggle">Подробнее</button>' +
+        (CONFIG[key].canAdd
+          ? ' <button type="button" class="btn btn-sm btn-success external-add" data-id="' +
+            esc(item.global_id) + '">Добавить в отслеживаемые</button>'
+          : "") +
+        "</td></tr>" +
         '<tr class="d-none"><td colspan="' + (columns.length + 2) + '"><dl class="row mb-0 small">' +
         details + "</dl></td></tr>";
     }).join("");
@@ -337,6 +358,12 @@
   });
 
   bodyEl.addEventListener("click", function (event) {
+    var addButton = event.target.closest(".external-add");
+    if (addButton) {
+      addPlatform(addButton);
+      return;
+    }
+
     var button = event.target.closest(".external-toggle");
     if (!button) {
       return;
@@ -347,12 +374,46 @@
     }
   });
 
+  function addPlatform(button) {
+    var id = button.getAttribute("data-id");
+    errorEl.classList.add("d-none");
+    button.disabled = true;
+    stateEl.textContent = "Добавляю " + id + " и проверяю карточку через API…";
+
+    fetch(addUrlTemplate.replace("/0/", "/" + encodeURIComponent(id) + "/"), {
+      method: "POST",
+      credentials: "same-origin",
+      headers: { Accept: "application/json" }
+    })
+      .then(function (response) {
+        return response.json().catch(function () { return {}; }).then(function (data) {
+          return { ok: response.ok, status: response.status, data: data };
+        });
+      })
+      .then(function (result) {
+        if (!result.ok) {
+          throw new Error(result.data.error ||
+            (result.status === 403 ? "Недостаточно прав для добавления." : "Не удалось добавить площадку."));
+        }
+        var message = result.data.message || "Площадка добавлена.";
+        return load().then(function () {
+          stateEl.textContent = message;
+        });
+      })
+      .catch(function (error) {
+        button.disabled = false;
+        stateEl.textContent = "";
+        errorEl.textContent = error.message;
+        errorEl.classList.remove("d-none");
+      });
+  }
+
   closeBtn.addEventListener("click", function () { dialog.close(); });
 
   load().catch(function () {
     ORDER.forEach(function (key) {
       cards[key].querySelector(".dashboard-kpi-label").textContent =
-        key === "domrf" ? "Лоты ДОМ.РФ" : "Частные площадки";
+        LABELS[key];
       cards[key].querySelector(".dashboard-kpi-note").textContent = "Не удалось загрузить данные.";
     });
   });

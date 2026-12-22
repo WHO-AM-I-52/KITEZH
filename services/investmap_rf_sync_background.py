@@ -4,6 +4,7 @@ import threading
 
 from db import get_db
 from services.investmap_rf_daily_sync import run_weekday_daily_sync
+from services.investmap_rf_new_platforms import start_background_refresh_all
 from services.investmap_rf_region_scan import maybe_refresh_external_objects
 from services.investmap_rf_sync_recovery import recover_and_resume_interrupted
 from services.investmap_rf_sync_scheduler import run_due_sync_plans
@@ -59,7 +60,11 @@ def _refresh_external_objects(daily_result) -> None:
             isinstance(daily_result, dict)
             and daily_result.get("status") in _SCAN_TRIGGER_DAILY_STATUSES
         )
-        maybe_refresh_external_objects(get_db, force=first_tick_of_day)
+        maybe_refresh_external_objects(
+            get_db,
+            force=first_tick_of_day,
+            starter=start_background_refresh_all,
+        )
     except Exception:
         pass
 

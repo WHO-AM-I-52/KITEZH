@@ -8,6 +8,7 @@ from flask import (
     jsonify,
     render_template,
     request,
+    session,
 )
 
 from core.auth_utils import (
@@ -26,10 +27,14 @@ from services.investmap_rf_monitor_queries import (
     get_investmap_dashboard_summary,
     get_investmap_fill_history,
 )
+from services.investmap_rf_new_platforms import (
+    add_new_platform_to_registry,
+    get_new_platforms,
+    start_background_refresh_all,
+)
 from services.investmap_rf_region_scan import (
     get_external_objects,
     is_refresh_running,
-    start_background_refresh,
 )
 
 
@@ -99,13 +104,14 @@ def investmap_dashboard_api_status():
 @login_required
 @permission_required("can_view_investmap_dashboard")
 def investmap_dashboard_external():
-    """Возвращает лоты ДОМ.РФ и частные площадки региона."""
+    """Возвращает лоты ДОМ.РФ, частные и новые площадки региона."""
     user = getattr(g, "user", {}).get("login", "unknown")
     db = None
 
     try:
         db = get_db()
         data = get_external_objects(db)
+        data["regular"] = get_new_platforms(db)
         db.commit()
         data["is_running"] = is_refresh_running()
         return jsonify(data)
@@ -135,11 +141,11 @@ def investmap_dashboard_external():
 @login_required
 @permission_required("can_refresh_investmap_rf_cards")
 def investmap_dashboard_external_refresh():
-    """Запускает фоновое сканирование лотов ДОМ.РФ и частных площадок."""
+    """Запускает фоновое сканирование региона (ДОМ.РФ, частные, новые)."""
     user = getattr(g, "user", {}).get("login", "unknown")
 
     try:
-        started = start_background_refresh(get_db)
+        started = start_background_refresh_all(get_db)
         return jsonify({
             "started": started,
             "is_running": True,
@@ -154,6 +160,52 @@ def investmap_dashboard_external_refresh():
         return jsonify({
             "error": "Не удалось запустить сканирование.",
         }), 500
+
+
+@investmap_bp.route(
+    "/investmap/dashboard/external/new-platforms/<int:global_id>/add",
+    methods=["POST"],
+)
+@login_required
+@permission_required("can_refresh_investmap_rf_cards")
+def investmap_dashboard_new_platform_add(global_id):
+    """Добавляет площадку из списка новых в отслеживаемые."""
+    user = getattr(g, "user", {}).get("login", "unknown")
+    conn = get_db()
+
+    try:
+        result = add_new_platform_to_registry(
+            conn,
+            global_id,
+            session.get("user_id"),
+        )
+        conn.commit()
+        return jsonify({"ok": True, **result})
+
+    except ValueError as exc:
+        conn.rollback()
+        return jsonify({"ok": False, "error": str(exc)}), 400
+
+    except RuntimeError as exc:
+        conn.rollback()
+        return jsonify({"ok": False, "error": str(exc)}), 502
+
+    except Exception as exc:
+        conn.rollback()
+        err_logger.exception(
+            "investmap_dashboard_new_platform_add error | user=%s | "
+            "global_id=%s | %s",
+            user,
+            global_id,
+            exc,
+        )
+        return jsonify({
+            "ok": False,
+            "error": "Не удалось добавить площадку в отслеживаемые.",
+        }), 500
+
+    finally:
+        conn.close()
 
 
 @investmap_bp.route("/investmap/dashboard/data")
