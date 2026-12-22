@@ -12,6 +12,7 @@ from flask import (
 )
 
 from core.auth_utils import (
+    admin_required,
     login_required,
     permission_required,
 )
@@ -22,6 +23,7 @@ from services.investmap_rf_api_status import (
     STALE_DAYS,
     get_api_status_overview,
 )
+from services.investmap_rf_card_removal import remove_card_not_found_in_api
 from services.investmap_rf_monitor_queries import (
     get_investmap_dashboard_details,
     get_investmap_dashboard_summary,
@@ -54,6 +56,7 @@ def investmap_dashboard():
     return render_template(
         "investmap_dashboard_external.html",
         api_status_stale_days=STALE_DAYS,
+        can_remove_cards=session.get("role") == "admin",
     )
 
 
@@ -98,6 +101,55 @@ def investmap_dashboard_api_status():
                     "investmap_dashboard_api_status close error | user=%s",
                     user,
                 )
+
+
+@investmap_bp.route(
+    "/investmap/dashboard/api-status/<int:global_id>/remove",
+    methods=["POST"],
+)
+@login_required
+@admin_required
+def investmap_dashboard_api_status_remove(global_id):
+    """Снимает площадку с мониторинга по подтверждённому HTTP 404."""
+    user = getattr(g, "user", {}).get("login", "unknown")
+    payload = request.get_json(silent=True) or {}
+    conn = get_db()
+
+    try:
+        result = remove_card_not_found_in_api(
+            conn,
+            global_id,
+            session.get("user_id"),
+            payload.get("reason_code"),
+            payload.get("reason_text"),
+        )
+        conn.commit()
+        return jsonify({"ok": True, **result})
+
+    except ValueError as exc:
+        conn.rollback()
+        return jsonify({"ok": False, "error": str(exc)}), 400
+
+    except RuntimeError as exc:
+        conn.rollback()
+        return jsonify({"ok": False, "error": str(exc)}), 502
+
+    except Exception as exc:
+        conn.rollback()
+        err_logger.exception(
+            "investmap_dashboard_api_status_remove error | user=%s | "
+            "global_id=%s | %s",
+            user,
+            global_id,
+            exc,
+        )
+        return jsonify({
+            "ok": False,
+            "error": "Не удалось снять площадку с мониторинга.",
+        }), 500
+
+    finally:
+        conn.close()
 
 
 @investmap_bp.route("/investmap/dashboard/external")

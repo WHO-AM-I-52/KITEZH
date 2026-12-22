@@ -38,10 +38,11 @@
             <th>Ошибка / пояснение</th>
             <th>Последняя проверка (МСК)</th>
             <th>Территориальный управляющий</th>
+            {% if can_remove_cards %}<th>Действие</th>{% endif %}
           </tr>
         </thead>
         <tbody id="apiStatusBody">
-          <tr><td class="dashboard-empty" colspan="5">Загрузка…</td></tr>
+          <tr><td class="dashboard-empty" colspan="{{ 6 if can_remove_cards else 5 }}">Загрузка…</td></tr>
         </tbody>
       </table>
     </div>
@@ -49,6 +50,56 @@
     <div class="text-muted small mt-2" id="apiStatusFootnote"></div>
   </div>
 </dialog>
+
+{% if can_remove_cards %}
+<dialog
+  id="removeDialog"
+  class="border rounded shadow p-0"
+  style="max-width: 460px; width: 94%;"
+>
+  <div class="p-3">
+    <div class="d-flex justify-content-between align-items-start gap-3 mb-2">
+      <h2 class="h5 mb-0">Снять площадку <span id="removeCardId"></span></h2>
+      <button type="button" class="btn-close" id="removeClose" aria-label="Закрыть"></button>
+    </div>
+
+    <p class="small text-muted mb-3">
+      Площадка снимается с мониторинга, только если Инвесткарта РФ подтвердит,
+      что карточки нет (HTTP 404). Укажите причину.
+    </p>
+
+    <div class="mb-2">
+      <div class="form-check">
+        <input class="form-check-input" type="radio" name="removeReason" id="removeReasonSale" value="sale" checked>
+        <label class="form-check-label" for="removeReasonSale">Продана</label>
+      </div>
+      <div class="form-check">
+        <input class="form-check-input" type="radio" name="removeReason" id="removeReasonRent" value="rent">
+        <label class="form-check-label" for="removeReasonRent">Сдана в аренду</label>
+      </div>
+      <div class="form-check">
+        <input class="form-check-input" type="radio" name="removeReason" id="removeReasonOther" value="other">
+        <label class="form-check-label" for="removeReasonOther">Другое</label>
+      </div>
+    </div>
+
+    <textarea
+      id="removeReasonText"
+      class="form-control mb-3 d-none"
+      rows="2"
+      maxlength="300"
+      placeholder="Опишите причину (до 300 символов)"
+    ></textarea>
+
+    <div class="alert alert-danger d-none" id="removeError"></div>
+
+    <div class="d-flex justify-content-end gap-2">
+      <button type="button" class="btn btn-sm btn-outline-secondary" id="removeCancel">Отмена</button>
+      <button type="button" class="btn btn-sm btn-danger" id="removeConfirm">Снять с мониторинга</button>
+    </div>
+  </div>
+</dialog>
+{% endif %}
 
 <script>
 (function () {
@@ -63,6 +114,9 @@
   var endpoint = "{{ url_for('investmap.investmap_dashboard_api_status') }}";
   var monitorBase = "{{ url_for('investmap.investmap_rf_monitor') }}";
   var staleDays = {{ api_status_stale_days | int }};
+  var canRemove = {{ 'true' if can_remove_cards else 'false' }};
+  var columnsCount = canRemove ? 6 : 5;
+  var removeUrlTemplate = "{{ url_for('investmap.investmap_dashboard_api_status_remove', global_id=0) }}";
 
   var managerSelect = document.getElementById("managerName");
   var filterForm = document.getElementById("dashboardFilters");
@@ -173,7 +227,7 @@
 
     if (!items.length) {
       body.innerHTML =
-        '<tr><td class="dashboard-empty" colspan="5">Нет площадок в этой категории.</td></tr>';
+        '<tr><td class="dashboard-empty" colspan="' + columnsCount + '">Нет площадок в этой категории.</td></tr>';
     } else {
       body.innerHTML = items.map(function (item) {
         var note = item.error ||
@@ -189,6 +243,10 @@
           "<td>" + escapeHtml(note) + "</td>" +
           "<td>" + formatMoscow(item.last_check_at_utc) + "</td>" +
           "<td>" + escapeHtml(item.manager_name || "—") + "</td>" +
+          (canRemove
+            ? '<td><button type="button" class="btn btn-sm btn-outline-danger api-remove" data-id="' +
+              escapeHtml(item.global_id) + '">Снять</button></td>'
+            : "") +
           "</tr>";
       }).join("");
     }
@@ -201,7 +259,7 @@
   function openDialog(category) {
     errorBox.classList.add("d-none");
     body.innerHTML =
-      '<tr><td class="dashboard-empty" colspan="5">Загрузка…</td></tr>';
+      '<tr><td class="dashboard-empty" colspan="' + columnsCount + '">Загрузка…</td></tr>';
     filterSelect.value = category;
     dialog.showModal();
 
@@ -231,6 +289,90 @@
   closeButton.addEventListener("click", function () {
     dialog.close();
   });
+
+  var removeDialog = document.getElementById("removeDialog");
+  var removeTarget = null;
+
+  if (canRemove && removeDialog) {
+    var removeCardId = document.getElementById("removeCardId");
+    var removeText = document.getElementById("removeReasonText");
+    var removeError = document.getElementById("removeError");
+    var removeConfirm = document.getElementById("removeConfirm");
+
+    var selectedReason = function () {
+      var checked = document.querySelector('input[name="removeReason"]:checked');
+      return checked ? checked.value : "";
+    };
+
+    var syncReasonText = function () {
+      removeText.classList.toggle("d-none", selectedReason() !== "other");
+    };
+
+    var closeRemoveDialog = function () {
+      removeDialog.close();
+    };
+
+    Array.prototype.forEach.call(
+      document.querySelectorAll('input[name="removeReason"]'),
+      function (input) { input.addEventListener("change", syncReasonText); }
+    );
+    document.getElementById("removeClose").addEventListener("click", closeRemoveDialog);
+    document.getElementById("removeCancel").addEventListener("click", closeRemoveDialog);
+
+    body.addEventListener("click", function (event) {
+      var button = event.target.closest(".api-remove");
+      if (!button) {
+        return;
+      }
+      removeTarget = button.getAttribute("data-id");
+      removeCardId.textContent = removeTarget;
+      document.getElementById("removeReasonSale").checked = true;
+      removeText.value = "";
+      removeError.classList.add("d-none");
+      removeConfirm.disabled = false;
+      syncReasonText();
+      removeDialog.showModal();
+    });
+
+    removeConfirm.addEventListener("click", function () {
+      if (!removeTarget) {
+        return;
+      }
+      removeError.classList.add("d-none");
+      removeConfirm.disabled = true;
+
+      fetch(removeUrlTemplate.replace("/0/", "/" + encodeURIComponent(removeTarget) + "/"), {
+        method: "POST",
+        credentials: "same-origin",
+        headers: { "Content-Type": "application/json", Accept: "application/json" },
+        body: JSON.stringify({
+          reason_code: selectedReason(),
+          reason_text: removeText.value
+        })
+      })
+        .then(function (response) {
+          return response.json().catch(function () { return {}; }).then(function (data) {
+            return { ok: response.ok, status: response.status, data: data };
+          });
+        })
+        .then(function (result) {
+          if (!result.ok) {
+            throw new Error(result.data.error ||
+              (result.status === 403 ? "Снимать площадки может только администратор." : "Не удалось снять площадку."));
+          }
+          removeDialog.close();
+          return loadStatus().then(function () {
+            render();
+            footnote.textContent = result.data.message || "Площадка снята с мониторинга.";
+          });
+        })
+        .catch(function (error) {
+          removeConfirm.disabled = false;
+          removeError.textContent = error.message;
+          removeError.classList.remove("d-none");
+        });
+    });
+  }
 
   function refreshCounts() {
     loadStatus().catch(function () {
